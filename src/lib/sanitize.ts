@@ -12,16 +12,23 @@ const ALLOWED_TAGS = [
   "li",
   "br",
   "a",
+  "mark",
+  "ins",
+  "del",
 ];
 
 /**
- * Sanitizes document HTML to allow only safe Tiptap formatting tags and attributes.
+ * Sanitizes document HTML to allow only safe Tiptap formatting tags,
+ * comment highlights, and suggestion diff tags.
  */
 export function sanitizeDocumentHtml(html: string): string {
   const cleaned = sanitizeHtml(html, {
     allowedTags: ALLOWED_TAGS,
     allowedAttributes: {
       a: ["href", "target", "rel"],
+      mark: ["data-comment-id"],
+      ins: ["data-suggestion-id", "data-author-id", "data-author-name"],
+      del: ["data-suggestion-id", "data-author-id", "data-author-name"],
     },
     allowedSchemes: ["http", "https", "mailto"],
     disallowedTagsMode: "discard",

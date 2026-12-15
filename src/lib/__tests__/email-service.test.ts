@@ -62,6 +62,8 @@ describe("email.service invitation delivery", () => {
     expect(body.to).toEqual(["bob@company.com"]);
     expect(body.html).not.toContain("<script>alert(1)</script>");
     expect(body.html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
+    expect(body.html).toContain("Workspace Invite");
+    expect(body.html).toContain("Live Sync Ready");
   });
 
   it("returns failed status gracefully when Resend rejects the request", async () => {

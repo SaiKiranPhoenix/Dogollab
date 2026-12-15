@@ -18,14 +18,27 @@ enum LinkAccess {
   LINK_EDIT
 }
 
+enum CommentStatus {
+  OPEN
+  RESOLVED
+}
+
+enum CommentKind {
+  COMMENT
+  SUGGESTION
+}
+
 model User {
-  id          String           @id @default(cuid())
-  name        String
-  email       String           @unique
-  documents   Document[]       @relation("OwnedDocuments")
-  shares      DocumentShare[]
-  sentInvites DocumentInvite[] @relation("SentInvites")
-  createdAt   DateTime         @default(now())
+  id               String                 @id @default(cuid())
+  name             String
+  email            String                 @unique
+  documents        Document[]             @relation("OwnedDocuments")
+  shares           DocumentShare[]
+  sentInvites      DocumentInvite[]       @relation("SentInvites")
+  authoredComments DocumentComment[]      @relation("AuthoredComments")
+  resolvedComments DocumentComment[]      @relation("ResolvedComments")
+  commentReplies   DocumentCommentReply[]
+  createdAt        DateTime               @default(now())
 }
 
 model Document {
@@ -41,6 +54,7 @@ model Document {
   invites         DocumentInvite[]
   shareLink       DocumentLink?
   crdtUpdates     DocumentCrdtUpdate[]
+  comments        DocumentComment[]
   createdAt       DateTime             @default(now())
   updatedAt       DateTime             @updatedAt
 
@@ -99,4 +113,41 @@ model DocumentCrdtUpdate {
   document   Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
 
   @@index([documentId, seq])
+}
+
+model DocumentComment {
+  id            String                 @id @default(cuid())
+  documentId    String
+  authorId      String
+  kind          CommentKind          @default(COMMENT)
+  status        CommentStatus          @default(OPEN)
+  quote         String                 @default("")
+  body          String
+  suggestionId  String?
+  insertedText  String?
+  deletedText   String?
+  resolution    String?
+  resolvedById  String?
+  resolvedAt    DateTime?
+  document      Document               @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  author        User                   @relation("AuthoredComments", fields: [authorId], references: [id], onDelete: Cascade)
+  resolvedBy    User?                  @relation("ResolvedComments", fields: [resolvedById], references: [id], onDelete: SetNull)
+  replies       DocumentCommentReply[]
+  createdAt     DateTime               @default(now())
+  updatedAt     DateTime               @updatedAt
+
+  @@index([documentId, createdAt])
+  @@index([documentId, suggestionId])
+}
+
+model DocumentCommentReply {
+  id        String          @id @default(cuid())
+  commentId String
+  authorId  String
+  body      String
+  comment   DocumentComment @relation(fields: [commentId], references: [id], onDelete: Cascade)
+  author    User            @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  createdAt DateTime        @default(now())
+
+  @@index([commentId, createdAt])
 }

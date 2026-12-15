@@ -8,6 +8,7 @@ import {
 } from "y-protocols/awareness";
 import * as Y from "yjs";
 import { getCollaboratorColor } from "@/lib/colors";
+import type { SuggestionModeConfig } from "@/lib/tiptap-collaboration-marks";
 import type {
   ConnectionStatus,
   DocumentAccessLevel,
@@ -60,6 +61,7 @@ export interface RealtimeProviderCallbacks {
     accessLevel: DocumentAccessLevel,
     linkAccess?: LinkAccess,
   ) => void;
+  onCommentsChanged?: () => void;
   onResyncRequired?: () => void;
   getHtmlSnapshot?: () => string | undefined;
 }
@@ -84,6 +86,11 @@ export class DogollabRealtimeProvider {
   private pendingUpdates: Uint8Array[] = [];
   private flushing = false;
   private htmlGetter: (() => string) | null = null;
+  private suggestionConfig: SuggestionModeConfig = {
+    enabled: false,
+    userId: "",
+    userName: "",
+  };
   private status: ConnectionStatus = "connecting";
 
   constructor(options: {
@@ -136,6 +143,14 @@ export class DogollabRealtimeProvider {
 
   setHtmlGetter(getter: (() => string) | null): void {
     this.htmlGetter = getter;
+  }
+
+  setSuggestionConfig(config: SuggestionModeConfig): void {
+    this.suggestionConfig = config;
+  }
+
+  getSuggestionConfig(): SuggestionModeConfig {
+    return this.suggestionConfig;
   }
 
   private setStatus(next: ConnectionStatus): void {
@@ -318,12 +333,20 @@ export class DogollabRealtimeProvider {
       }
     });
 
+    es.addEventListener("comments-changed", () => {
+      this.callbacks.onCommentsChanged?.();
+    });
+
     es.onerror = () => {
       if (this.destroyed || this.status === "revoked") {
         return;
       }
       this.closeEventSource();
-      this.setStatus(navigator.onLine ? "connecting" : "offline");
+      if (!navigator.onLine) {
+        this.setStatus("offline");
+      } else {
+        this.setStatus(this.reconnectAttempt >= 2 ? "error" : "connecting");
+      }
       this.scheduleReconnect();
     };
   }
@@ -559,6 +582,20 @@ export class DogollabRealtimeProvider {
         body: JSON.stringify({ content: html }),
       }).catch(() => undefined);
     }, 1500);
+  }
+
+  retrySync(): void {
+    if (this.destroyed) {
+      return;
+    }
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    this.reconnectAttempt = 0;
+    this.closeEventSource();
+    this.connect();
+    void this.flushUpdates();
   }
 
   async sendTitleUpdate(title: string): Promise<boolean> {

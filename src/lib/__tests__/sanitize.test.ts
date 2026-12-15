@@ -36,4 +36,20 @@ describe("sanitizeDocumentHtml", () => {
     expect(clean).toContain("<ul><li>Item 1</li></ul>");
     expect(clean).toContain("<ol><li>First</li></ol>");
   });
+
+  it("preserves comment and suggestion attributes while stripping injected handlers", () => {
+    const html =
+      '<p><mark data-comment-id="c-1" onclick="alert(1)">Note</mark> ' +
+      '<ins data-suggestion-id="s-1" data-author-id="u-1" data-author-name="Alice">Added</ins> ' +
+      '<del data-suggestion-id="s-1" onmouseover="alert(2)">Removed</del></p>';
+
+    const clean = sanitizeDocumentHtml(html);
+
+    expect(clean).toContain('<mark data-comment-id="c-1">Note</mark>');
+    expect(clean).toContain('data-suggestion-id="s-1"');
+    expect(clean).toContain("<ins ");
+    expect(clean).toContain("<del ");
+    expect(clean).not.toContain("onclick");
+    expect(clean).not.toContain("onmouseover");
+  });
 });

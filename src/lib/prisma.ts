@@ -35,7 +35,8 @@ function hasCurrentModels(client: PrismaClient | undefined): client is PrismaCli
   return (
     typeof record.documentInvite !== "undefined" &&
     typeof record.documentLink !== "undefined" &&
-    typeof record.documentCrdtUpdate !== "undefined"
+    typeof record.documentCrdtUpdate !== "undefined" &&
+    typeof record.documentComment !== "undefined"
   );
 }
 
