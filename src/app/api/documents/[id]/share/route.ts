@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/current-user";
-import { shareDocumentForOwner } from "@/lib/documents";
 import { errorResponse, zodErrorResponse } from "@/lib/http";
 import { shareDocumentSchema } from "@/lib/validation";
+import { shareDocumentForOwner } from "@/services/share.service";
 
 export async function POST(
   request: NextRequest,

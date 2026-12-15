@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   Eye,
   Loader2,
+  RefreshCw,
   Share2,
 } from "lucide-react";
 import Image from "next/image";
@@ -62,11 +63,13 @@ export function DocumentEditorClient({
   const [saveStatus, setSaveStatus] = useState<SaveStatus>(
     initialDocument ? "saved" : "idle",
   );
+  const [versionConflict, setVersionConflict] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
 
   const autosaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const latestTitleRef = useRef(title);
   const latestContentRef = useRef(content);
+  const versionRef = useRef(initialDocument?.version ?? 1);
   const canEditRef = useRef(false);
 
   useEffect(() => {
@@ -103,6 +106,7 @@ export function DocumentEditorClient({
   }, [doc]);
 
   const reloadDocumentAndUsers = useCallback(async () => {
+    clearPendingAutosave();
     setLoading(true);
     try {
       const [usersRes, docRes] = await Promise.all([
@@ -132,12 +136,21 @@ export function DocumentEditorClient({
         document: DocumentRecord;
         accessLevel: DocumentAccessLevel;
       };
+
       setDoc(data.document);
       setAccessLevel(data.accessLevel);
+      setTitle(data.document.title);
+      setContent(data.document.content || "<p></p>");
+      setStats(countTextStats(htmlToPlainText(data.document.content || "")));
+      latestTitleRef.current = data.document.title;
+      latestContentRef.current = data.document.content || "<p></p>";
+      versionRef.current = data.document.version;
+      setVersionConflict(false);
+      setSaveStatus("saved");
     } finally {
       setLoading(false);
     }
-  }, [documentId]);
+  }, [clearPendingAutosave, documentId]);
 
   const persistChanges = useCallback(
     async (nextTitle: string, nextContent: string) => {
@@ -153,8 +166,15 @@ export function DocumentEditorClient({
           body: JSON.stringify({
             title: trimmedTitle,
             content: nextContent,
+            expectedVersion: versionRef.current,
           }),
         });
+
+        if (response.status === 409) {
+          setSaveStatus("error");
+          setVersionConflict(true);
+          return;
+        }
 
         if (!response.ok) {
           setSaveStatus("error");
@@ -165,7 +185,9 @@ export function DocumentEditorClient({
         const payload = (await response.json()) as {
           document: DocumentRecord;
         };
+        versionRef.current = payload.document.version;
         setDoc(payload.document);
+        setVersionConflict(false);
         setSaveStatus("saved");
       } catch {
         setSaveStatus("error");
@@ -283,7 +305,7 @@ export function DocumentEditorClient({
                 {saveStatus === "error" && (
                   <>
                     <AlertCircle className="h-3 w-3" />
-                    Error
+                    {versionConflict ? "Out of date" : "Error"}
                   </>
                 )}
               </div>
@@ -329,6 +351,29 @@ export function DocumentEditorClient({
       </header>
 
       <main className="mx-auto w-full max-w-4xl flex-1 px-4 py-8 sm:px-6">
+        {versionConflict && (
+          <div
+            role="alert"
+            className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900"
+          >
+            <div className="flex items-center gap-2">
+              <AlertCircle className="h-4 w-4 shrink-0 text-amber-600" />
+              <span>
+                This document was modified elsewhere. Reload to get the latest
+                version before continuing.
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => void reloadDocumentAndUsers()}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-amber-900 px-3 py-1.5 text-xs font-medium text-white transition-colors duration-150 hover:bg-amber-800"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              Reload latest
+            </button>
+          </div>
+        )}
+
         {loading ? (
           <div className="rounded-2xl border border-[#E5E7EB] bg-white p-10">
             <div className="h-6 w-56 animate-pulse rounded bg-neutral-100" />

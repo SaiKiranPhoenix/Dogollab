@@ -1,7 +1,8 @@
 import { redirect } from "next/navigation";
 import { DocumentEditorClient } from "@/components/DocumentEditorClient";
 import { getCurrentUser } from "@/lib/current-user";
-import { getDocumentForUser, listAllUsers } from "@/lib/documents";
+import { getDocumentForUser } from "@/services/document.service";
+import { listAllUsers } from "@/services/user.service";
 import { AppError } from "@/lib/http";
 import { serializeDocumentDetail } from "@/lib/serialize";
 import type { DocumentAccessLevel, DocumentRecord } from "@/types/dogollab";

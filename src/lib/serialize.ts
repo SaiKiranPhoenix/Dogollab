@@ -19,6 +19,7 @@ interface RawShare {
 interface RawDocumentSummary {
   id: string;
   title: string;
+  version: number;
   ownerId: string;
   createdAt: Date;
   updatedAt: Date;

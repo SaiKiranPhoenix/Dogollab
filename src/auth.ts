@@ -1,6 +1,6 @@
 import NextAuth, { type DefaultSession } from "next-auth";
 import Google from "next-auth/providers/google";
-import { upsertOAuthUser } from "@/lib/documents";
+import { upsertOAuthUser } from "@/services/user.service";
 
 declare module "next-auth" {
   interface Session {

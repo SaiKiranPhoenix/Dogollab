@@ -8,7 +8,7 @@ vi.mock("@/auth", () => ({
   auth: authMock,
 }));
 
-vi.mock("../documents", () => ({
+vi.mock("@/services/user.service", () => ({
   findUserById: findUserByIdMock,
   findUserByEmail: findUserByEmailMock,
 }));

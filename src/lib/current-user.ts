@@ -1,5 +1,5 @@
 import { auth } from "@/auth";
-import { findUserByEmail, findUserById } from "./documents";
+import { findUserByEmail, findUserById } from "@/services/user.service";
 import { AppError } from "./http";
 
 export interface CurrentUser {

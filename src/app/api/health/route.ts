@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { checkDatabaseHealth } from "@/lib/documents";
+import { checkDatabaseHealth } from "@/services/user.service";
 
 export const dynamic = "force-dynamic";
 

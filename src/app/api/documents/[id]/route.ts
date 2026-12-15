@@ -1,12 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/current-user";
+import { errorResponse, zodErrorResponse } from "@/lib/http";
+import { updateDocumentSchema } from "@/lib/validation";
 import {
   deleteDocumentForUser,
   getDocumentForUser,
   updateDocumentForUser,
-} from "@/lib/documents";
-import { errorResponse, zodErrorResponse } from "@/lib/http";
-import { updateDocumentSchema } from "@/lib/validation";
+} from "@/services/document.service";
 
 export const dynamic = "force-dynamic";
 

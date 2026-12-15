@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { DashboardClient } from "@/components/DashboardClient";
 import { getCurrentUser } from "@/lib/current-user";
-import { listDocumentsForUser } from "@/lib/documents";
+import { listDocumentsForUser } from "@/services/document.service";
 import {
   serializeDocumentSummary,
   serializeSharedDocument,

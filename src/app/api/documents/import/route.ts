@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/current-user";
-import { createDocumentForUser } from "@/lib/documents";
 import { AppError, errorResponse } from "@/lib/http";
-import { parseImportedFileToHtml } from "@/lib/import-parser";
+import { enforceRateLimit, importDocumentRateLimiter } from "@/lib/rate-limit";
+import { importDocumentForUser } from "@/services/import.service";
 
 export async function POST(request: NextRequest) {
   try {
@@ -10,6 +10,8 @@ export async function POST(request: NextRequest) {
     if (!user) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
+
+    await enforceRateLimit(importDocumentRateLimiter, user.id);
 
     const formData = await request.formData().catch(() => null);
     if (!formData) {
@@ -22,15 +24,10 @@ export async function POST(request: NextRequest) {
     }
 
     const arrayBuffer = await file.arrayBuffer();
-    const parsed = await parseImportedFileToHtml({
+    const document = await importDocumentForUser(user.id, {
       filename: file.name,
       size: file.size,
       buffer: new Uint8Array(arrayBuffer),
-    });
-
-    const document = await createDocumentForUser(user.id, {
-      title: parsed.title,
-      content: parsed.content,
     });
 
     return NextResponse.json({ document }, { status: 201 });

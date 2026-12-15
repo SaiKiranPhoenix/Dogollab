@@ -20,6 +20,7 @@ export interface DocumentShareRecord {
 export interface DocumentSummaryRecord {
   id: string;
   title: string;
+  version: number;
   ownerId: string;
   owner: UserSummary;
   shares: DocumentShareRecord[];

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/current-user";
-import { listAllUsers } from "@/lib/documents";
 import { errorResponse } from "@/lib/http";
+import { listAllUsers } from "@/services/user.service";
 
 export const dynamic = "force-dynamic";
 

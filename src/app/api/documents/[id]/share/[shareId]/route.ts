@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/current-user";
-import { revokeShareForOwner } from "@/lib/documents";
 import { errorResponse } from "@/lib/http";
+import { revokeShareForOwner } from "@/services/share.service";
 
 export async function DELETE(
   _request: NextRequest,
