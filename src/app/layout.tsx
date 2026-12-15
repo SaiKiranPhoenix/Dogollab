@@ -22,10 +22,39 @@ const jetbrainsMono = JetBrains_Mono({
   subsets: ["latin"],
 });
 
+const metadataBaseUrl =
+  process.env.AUTH_URL ??
+  process.env.NEXT_PUBLIC_APP_URL ??
+  "http://localhost:3000";
+
 export const metadata: Metadata = {
-  title: "Dogollab — Write together, without the noise",
+  metadataBase: new URL(metadataBaseUrl),
+  title: {
+    default: "Dogollab — Write together, without the noise",
+    template: "%s · Dogollab",
+  },
   description:
-    "A calm, fast collaborative document workspace with rich formatting, instant file imports, and clear role-based sharing.",
+    "A calm, fast collaborative document workspace with live CRDT co-editing, suggestions, comment threads, starter templates, and clear role-based sharing.",
+  keywords: [
+    "collaborative document editor",
+    "live co-editing",
+    "suggestion mode",
+    "document sharing",
+    "Dogollab",
+  ],
+  openGraph: {
+    type: "website",
+    title: "Dogollab — Write together, without the noise",
+    description:
+      "Write clearly, collaborate in real time, review suggestions, and share documents with granular permissions.",
+    siteName: "Dogollab",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Dogollab — Write together, without the noise",
+    description:
+      "A calm, fast collaborative document workspace with live co-editing and clear sharing.",
+  },
 };
 
 export default function RootLayout({

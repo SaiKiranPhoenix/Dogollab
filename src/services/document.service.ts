@@ -1,4 +1,8 @@
+import { getDocumentExcerpt } from "@/lib/format";
 import { emitDomainEvent } from "@/lib/events";
+import { recordAnalyticsEvent } from "@/lib/analytics";
+import { isFeatureEnabled } from "@/lib/feature-flags";
+import { getDocumentTemplateById } from "@/lib/templates";
 import { AppError } from "@/lib/http";
 import {
   canDeleteDocument,
@@ -101,13 +105,20 @@ export async function listDocumentsForUser(
   const cursor = options?.cursor;
 
   const now = new Date();
-  const [ownedRows, sharedDocs] = await Promise.all([
+  const pinnedEnabled =
+    isFeatureEnabled("pinnedDocs") &&
+    typeof prisma.documentPin?.findMany === "function";
+
+  const [ownedRows, sharedDocs, pinRows] = await Promise.all([
     prisma.document.findMany({
       where: { ownerId: userId },
       orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
       take: limit + 1,
       ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
-      select: documentSummarySelect,
+      select: {
+        ...documentSummarySelect,
+        content: true,
+      },
     }),
     prisma.document.findMany({
       where: {
@@ -123,6 +134,7 @@ export async function listDocumentsForUser(
       select: {
         id: true,
         title: true,
+        content: true,
         version: true,
         ownerId: true,
         createdAt: true,
@@ -140,18 +152,34 @@ export async function listDocumentsForUser(
         },
       },
     }),
+    pinnedEnabled
+      ? prisma.documentPin.findMany({
+          where: { userId },
+          select: { documentId: true },
+        })
+      : Promise.resolve([]),
   ]);
 
+  const pinnedIds = new Set(pinRows.map((pin) => pin.documentId));
+
   let nextCursor: string | null = null;
-  const owned =
+  const slicedOwned =
     ownedRows.length > limit ? ownedRows.slice(0, limit) : ownedRows;
   if (ownedRows.length > limit) {
-    nextCursor = owned[owned.length - 1]?.id ?? null;
+    nextCursor = slicedOwned[slicedOwned.length - 1]?.id ?? null;
   }
 
-  const shared = sharedDocs.map((doc) => ({
+  const owned = slicedOwned.map(({ content, ...rest }) => ({
+    ...rest,
+    excerpt: getDocumentExcerpt(content),
+    pinned: pinnedIds.has(rest.id),
+  }));
+
+  const shared = sharedDocs.map(({ content, ...doc }) => ({
     ...doc,
     role: doc.shares[0]?.role ?? ("VIEWER" as ShareRole),
+    excerpt: getDocumentExcerpt(content),
+    pinned: pinnedIds.has(doc.id),
   }));
 
   return { owned, shared, nextCursor };
@@ -159,14 +187,26 @@ export async function listDocumentsForUser(
 
 export async function createDocumentForUser(
   ownerId: string,
-  input: { title?: string; content?: string },
+  input: { title?: string; content?: string; templateId?: string },
 ) {
+  const template =
+    input.templateId && isFeatureEnabled("templates")
+      ? getDocumentTemplateById(input.templateId)
+      : null;
+
   const safeContent =
-    input.content !== undefined ? sanitizeDocumentHtml(input.content) : "<p></p>";
+    input.content !== undefined
+      ? sanitizeDocumentHtml(input.content)
+      : template
+        ? sanitizeDocumentHtml(template.content)
+        : "<p></p>";
+
+  const resolvedTitle =
+    input.title ?? (template ? template.defaultTitle : "Untitled Document");
 
   const document = await prisma.document.create({
     data: {
-      title: input.title ?? "Untitled Document",
+      title: resolvedTitle,
       content: safeContent,
       ownerId,
       shareLink: {
@@ -183,6 +223,16 @@ export async function createDocumentForUser(
     actorId: ownerId,
     documentId: document.id,
   });
+
+  if (template) {
+    void recordAnalyticsEvent({
+      event: "template_used",
+      feature: "templates",
+      userId: ownerId,
+      documentId: document.id,
+      metadata: { templateId: template.id },
+    });
+  }
 
   return document;
 }

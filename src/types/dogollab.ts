@@ -78,6 +78,8 @@ export interface DocumentSummaryRecord {
   owner: UserSummary;
   shares: DocumentShareRecord[];
   shareLink?: DocumentLinkRecord | null;
+  excerpt?: string;
+  pinned?: boolean;
   createdAt: string;
   updatedAt: string;
 }

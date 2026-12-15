@@ -1,3 +1,4 @@
+import { getDocumentExcerpt } from "@/lib/format";
 import type {
   DocumentInviteRecord,
   DocumentLinkRecord,
@@ -40,6 +41,9 @@ interface RawShareLink {
 interface RawDocumentSummary {
   id: string;
   title: string;
+  content?: string;
+  excerpt?: string;
+  pinned?: boolean;
   version: number;
   ownerId: string;
   createdAt: Date;
@@ -95,6 +99,12 @@ export function serializeDocumentSummary(
     updatedAt: doc.updatedAt.toISOString(),
     shares: doc.shares.map(serializeShare),
     shareLink: serializeShareLink(doc.shareLink),
+    ...(doc.excerpt !== undefined
+      ? { excerpt: doc.excerpt }
+      : doc.content !== undefined
+        ? { excerpt: getDocumentExcerpt(doc.content) }
+        : {}),
+    ...(doc.pinned !== undefined ? { pinned: doc.pinned } : {}),
   };
 }
 

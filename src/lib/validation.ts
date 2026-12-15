@@ -3,6 +3,7 @@ import { z } from "zod";
 export const createDocumentSchema = z.object({
   title: z.string().trim().min(1, "Title cannot be empty").max(200).optional(),
   content: z.string().optional(),
+  templateId: z.string().trim().max(64).optional(),
 });
 
 export const updateDocumentSchema = z
