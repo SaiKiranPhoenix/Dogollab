@@ -43,7 +43,7 @@ export function DeleteConfirmModal({
       aria-modal="true"
       aria-labelledby="delete-modal-title"
     >
-      <div className="animate-modal-in w-full max-w-md rounded-2xl border border-[#E5E7EB] bg-white p-6 shadow-sm">
+      <div className="animate-modal-in w-full max-w-md rounded-2xl border border-[#E3E6F0] bg-white p-6 shadow-lg">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-start gap-3">
             <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-red-200 bg-red-50 text-red-600">
@@ -52,13 +52,13 @@ export function DeleteConfirmModal({
             <div>
               <h2
                 id="delete-modal-title"
-                className="text-base font-semibold text-[#111827]"
+                className="text-base font-semibold text-[#0E152B]"
               >
                 Delete document
               </h2>
-              <p className="mt-1 text-sm text-[#6B7280]">
+              <p className="mt-1 text-sm text-[#5B6275]">
                 Are you sure you want to delete{" "}
-                <span className="font-medium text-[#111827]">
+                <span className="font-medium text-[#0E152B]">
                   &ldquo;{documentTitle}&rdquo;
                 </span>
                 ? This action cannot be undone.
@@ -71,7 +71,7 @@ export function DeleteConfirmModal({
             onClick={onCancel}
             disabled={deleting}
             aria-label="Close delete dialog"
-            className="rounded-lg p-1.5 text-[#6B7280] transition-colors duration-150 hover:bg-neutral-100 hover:text-[#111827] disabled:opacity-50"
+            className="rounded-lg p-1.5 text-[#5B6275] transition-colors duration-150 hover:bg-neutral-100 hover:text-[#0E152B] disabled:opacity-50"
           >
             <X className="h-4 w-4" />
           </button>
@@ -82,7 +82,7 @@ export function DeleteConfirmModal({
             type="button"
             onClick={onCancel}
             disabled={deleting}
-            className="rounded-lg border border-[#E5E7EB] bg-white px-3.5 py-2 text-sm font-medium text-[#111827] transition-colors duration-150 hover:bg-neutral-50 disabled:opacity-50"
+            className="rounded-lg border border-[#E3E6F0] bg-white px-3.5 py-2 text-sm font-medium text-[#0E152B] transition-colors duration-150 hover:bg-neutral-50 disabled:opacity-50"
           >
             Cancel
           </button>

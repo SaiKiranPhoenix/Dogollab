@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/current-user";
 import { errorResponse, zodErrorResponse } from "@/lib/http";
+import { enforceRateLimit, shareInviteRateLimiter } from "@/lib/rate-limit";
 import { shareDocumentSchema } from "@/lib/validation";
 import { shareDocumentForOwner } from "@/services/share.service";
 
@@ -13,6 +14,8 @@ export async function POST(
     if (!user) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
+
+    await enforceRateLimit(shareInviteRateLimiter, `share:${user.id}`);
 
     const { id } = await context.params;
     const body = await request.json().catch(() => null);

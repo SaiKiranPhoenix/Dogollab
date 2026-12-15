@@ -69,7 +69,7 @@ export function LandingCapabilities() {
                 Focused Rich Text
               </h3>
               <p className="mt-1.5 max-w-md text-sm leading-relaxed text-[#5B6275]">
-                A clean formatting bar for headings, bold, italic, underline,
+                A crisp formatting bar for headings, bold, italic, underline,
                 and lists—free of cluttered menus.
               </p>
             </div>

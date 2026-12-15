@@ -128,7 +128,7 @@ export function DashboardClient({
 
   return (
     <div className="min-h-screen bg-[#F7F8FC] text-[#0E152B]">
-      <header className="sticky top-0 z-30 border-b border-[#E5E7EB] bg-white/95 backdrop-blur-xs">
+      <header className="sticky top-0 z-30 border-b border-[#E3E6F0] bg-white/95 backdrop-blur-xs">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-4 py-3 sm:px-6">
           <Link
             href="/"
@@ -139,13 +139,13 @@ export function DashboardClient({
               alt="Dogollab logo"
               width={36}
               height={36}
-              className="h-9 w-9 rounded-lg border border-[#E5E7EB] bg-white p-0.5 object-contain"
+              className="h-9 w-9 object-contain"
             />
             <div>
-              <h1 className="text-[15px] font-semibold tracking-tight text-[#111827]">
+              <h1 className="text-[15px] font-semibold tracking-tight text-[#0E152B]">
                 Dogollab
               </h1>
-              <p className="text-xs text-[#6B7280]">Workspace Documents</p>
+              <p className="text-xs text-[#5B6275]">Workspace Documents</p>
             </div>
           </Link>
 
@@ -163,13 +163,13 @@ export function DashboardClient({
             <button
               type="button"
               onClick={() => setImportOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[#E5E7EB] bg-white px-3.5 py-2 text-[13px] font-medium text-[#111827] transition-colors duration-150 hover:border-[#D1D5DB] hover:bg-neutral-50"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#E3E6F0] bg-white px-3.5 py-2 text-[13px] font-medium text-[#0E152B] transition-colors duration-150 hover:border-[#D1D5DB] hover:bg-neutral-50"
             >
-              <FileUp className="h-3.5 w-3.5 text-[#6B7280]" />
+              <FileUp className="h-3.5 w-3.5 text-[#5B6275]" />
               Import File
             </button>
 
-            <div className="hidden h-5 w-px bg-[#E5E7EB] sm:block" />
+            <div className="hidden h-5 w-px bg-[#E3E6F0] sm:block" />
 
             <NavbarAuth activeUser={activeUser} />
           </div>
@@ -181,7 +181,7 @@ export function DashboardClient({
           <div className="relative w-full max-w-sm">
             <Search
               aria-hidden="true"
-              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6B7280]"
+              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#5B6275]"
             />
             <input
               type="search"
@@ -189,21 +189,21 @@ export function DashboardClient({
               onChange={(event) => setSearchQuery(event.target.value)}
               placeholder="Search documents by title..."
               aria-label="Search documents by title"
-              className="w-full rounded-lg border border-[#E5E7EB] bg-white py-2 pl-9 pr-9 text-sm text-[#111827] placeholder-[#9CA3AF] transition-colors duration-150 focus:border-[#625efd] focus:outline-none focus:ring-2 focus:ring-[#625efd]/20"
+              className="w-full rounded-lg border border-[#E3E6F0] bg-white py-2 pl-9 pr-9 text-sm text-[#0E152B] placeholder-[#9CA3AF] transition-colors duration-150 focus:border-[#625efd] focus:outline-none focus:ring-2 focus:ring-[#625efd]/20"
             />
             {searchQuery && (
               <button
                 type="button"
                 onClick={() => setSearchQuery("")}
                 aria-label="Clear search"
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md p-0.5 text-[#6B7280] transition-colors duration-150 hover:bg-neutral-100 hover:text-[#111827]"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md p-0.5 text-[#5B6275] transition-colors duration-150 hover:bg-neutral-100 hover:text-[#0E152B]"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
             )}
           </div>
 
-          <p className="text-xs text-[#6B7280]">
+          <p className="text-xs text-[#5B6275]">
             {filteredOwned.length + filteredShared.length} accessible{" "}
             {filteredOwned.length + filteredShared.length === 1
               ? "document"
@@ -215,25 +215,25 @@ export function DashboardClient({
           <div className="flex items-center justify-between">
             <h2
               id="my-documents-heading"
-              className="text-sm font-semibold text-[#111827]"
+              className="text-sm font-semibold text-[#0E152B]"
             >
               My Documents
             </h2>
-            <span className="text-xs text-[#6B7280]">
+            <span className="text-xs text-[#5B6275]">
               {filteredOwned.length}{" "}
               {filteredOwned.length === 1 ? "document" : "documents"}
             </span>
           </div>
 
           {filteredOwned.length === 0 ? (
-            <div className="mt-4 rounded-xl border border-dashed border-[#E5E7EB] bg-white px-6 py-12 text-center">
+            <div className="mt-4 rounded-xl border border-dashed border-[#E3E6F0] bg-white px-6 py-12 text-center">
               <FileText className="mx-auto h-8 w-8 text-[#9CA3AF]" />
-              <p className="mt-3 text-sm font-medium text-[#111827]">
+              <p className="mt-3 text-sm font-medium text-[#0E152B]">
                 {normalizedQuery
                   ? `No documents match "${searchQuery.trim()}"`
                   : "No documents yet"}
               </p>
-              <p className="mt-1 text-xs text-[#6B7280]">
+              <p className="mt-1 text-xs text-[#5B6275]">
                 {normalizedQuery
                   ? "Try clearing your search or create a new document."
                   : "Create a blank document or import a .txt, .md, or .docx file."}
@@ -251,9 +251,9 @@ export function DashboardClient({
                   <button
                     type="button"
                     onClick={() => setImportOpen(true)}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#E5E7EB] bg-white px-3 py-1.5 text-xs font-medium text-[#111827] transition-colors duration-150 hover:bg-neutral-50"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#E3E6F0] bg-white px-3 py-1.5 text-xs font-medium text-[#0E152B] transition-colors duration-150 hover:bg-neutral-50"
                   >
-                    <FileUp className="h-3.5 w-3.5 text-[#6B7280]" />
+                    <FileUp className="h-3.5 w-3.5 text-[#5B6275]" />
                     Import File
                   </button>
                 </div>
@@ -264,21 +264,21 @@ export function DashboardClient({
               {filteredOwned.map((doc) => (
                 <div
                   key={doc.id}
-                  className="group flex flex-col justify-between rounded-xl border border-[#E5E7EB] bg-white p-5 transition-colors duration-150 hover:border-[#D1D5DB] hover:bg-neutral-50/40"
+                  className="group flex flex-col justify-between rounded-xl border border-[#E3E6F0] bg-white p-5 transition-all duration-150 hover:-translate-y-0.5 hover:border-[#625efd]/35 hover:shadow-md hover:shadow-[#625efd]/5"
                 >
                   <div className="flex items-start justify-between gap-3">
                     <Link
                       href={`/docs/${doc.id}`}
                       className="flex min-w-0 flex-1 items-start gap-3"
                     >
-                      <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#E5E7EB] bg-[#FAFAFA] text-[#625efd]">
+                      <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#E3E6F0] bg-[#F7F8FC] text-[#625efd]">
                         <FileText className="h-4 w-4" />
                       </span>
                       <div className="min-w-0">
-                        <h3 className="truncate text-sm font-semibold text-[#111827] transition-colors duration-150 group-hover:text-[#625efd]">
+                        <h3 className="truncate text-sm font-semibold text-[#0E152B] transition-colors duration-150 group-hover:text-[#625efd]">
                           {doc.title}
                         </h3>
-                        <p className="mt-0.5 text-xs text-[#6B7280]">
+                        <p className="mt-0.5 text-xs text-[#5B6275]">
                           Owner: {doc.owner.name}
                         </p>
                       </div>
@@ -296,7 +296,7 @@ export function DashboardClient({
                   </div>
 
                   <div className="mt-5 flex items-center justify-between gap-2 border-t border-[#F3F4F6] pt-3">
-                    <span className="text-xs text-[#6B7280]">
+                    <span className="text-xs text-[#5B6275]">
                       {formatRelativeTime(doc.updatedAt)}
                     </span>
                     <div className="flex items-center gap-1.5">
@@ -308,14 +308,21 @@ export function DashboardClient({
                           {doc.shares.slice(0, 3).map((share) => (
                             <span
                               key={share.id}
-                              className="inline-flex h-5 w-5 items-center justify-center rounded-full border border-white bg-neutral-100 text-[9px] font-semibold text-[#374151]"
+                              className="inline-flex h-5 w-5 items-center justify-center rounded-full border border-white bg-[#F7F8FC] text-[9px] font-semibold text-[#0E152B]"
                             >
                               {getInitials(share.user.name)}
                             </span>
                           ))}
                         </div>
                       )}
-                      <span className="rounded-full border border-[#E5E7EB] bg-[#FAFAFA] px-2 py-0.5 text-[11px] font-medium text-[#374151]">
+                      {doc.shareLink && doc.shareLink.access !== "RESTRICTED" && (
+                        <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-medium text-emerald-700">
+                          {doc.shareLink.access === "LINK_EDIT"
+                            ? "Link · Edit"
+                            : "Link · View"}
+                        </span>
+                      )}
+                      <span className="rounded-full border border-[#625efd]/20 bg-[#625efd]/10 px-2 py-0.5 text-[11px] font-medium text-[#625efd]">
                         Owner
                       </span>
                     </div>
@@ -330,25 +337,25 @@ export function DashboardClient({
           <div className="flex items-center justify-between">
             <h2
               id="shared-documents-heading"
-              className="text-sm font-semibold text-[#111827]"
+              className="text-sm font-semibold text-[#0E152B]"
             >
               Shared With Me
             </h2>
-            <span className="text-xs text-[#6B7280]">
+            <span className="text-xs text-[#5B6275]">
               {filteredShared.length}{" "}
               {filteredShared.length === 1 ? "document" : "documents"}
             </span>
           </div>
 
           {filteredShared.length === 0 ? (
-            <div className="mt-4 rounded-xl border border-dashed border-[#E5E7EB] bg-white px-6 py-10 text-center">
+            <div className="mt-4 rounded-xl border border-dashed border-[#E3E6F0] bg-white px-6 py-10 text-center">
               <Users className="mx-auto h-7 w-7 text-[#9CA3AF]" />
-              <p className="mt-2.5 text-sm font-medium text-[#111827]">
+              <p className="mt-2.5 text-sm font-medium text-[#0E152B]">
                 {normalizedQuery
                   ? `No shared documents match "${searchQuery.trim()}"`
                   : "No shared documents yet"}
               </p>
-              <p className="mt-1 text-xs text-[#6B7280]">
+              <p className="mt-1 text-xs text-[#5B6275]">
                 {normalizedQuery
                   ? "Try another keyword."
                   : "Documents shared with your email address will appear here."}
@@ -360,18 +367,18 @@ export function DashboardClient({
                 <Link
                   key={doc.id}
                   href={`/docs/${doc.id}`}
-                  className="group flex flex-col justify-between rounded-xl border border-[#E5E7EB] bg-white p-5 transition-colors duration-150 hover:border-[#D1D5DB] hover:bg-neutral-50/40"
+                  className="group flex flex-col justify-between rounded-xl border border-[#E3E6F0] bg-white p-5 transition-all duration-150 hover:-translate-y-0.5 hover:border-[#625efd]/35 hover:shadow-md hover:shadow-[#625efd]/5"
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div className="flex min-w-0 items-start gap-3">
-                      <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#E5E7EB] bg-[#FAFAFA] text-[#6B7280]">
+                      <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#E3E6F0] bg-[#F7F8FC] text-[#5B6275]">
                         <FileText className="h-4 w-4" />
                       </span>
                       <div className="min-w-0">
-                        <h3 className="truncate text-sm font-semibold text-[#111827] transition-colors duration-150 group-hover:text-[#625efd]">
+                        <h3 className="truncate text-sm font-semibold text-[#0E152B] transition-colors duration-150 group-hover:text-[#625efd]">
                           {doc.title}
                         </h3>
-                        <p className="mt-0.5 text-xs text-[#6B7280]">
+                        <p className="mt-0.5 text-xs text-[#5B6275]">
                           Owner: {doc.owner.name}
                         </p>
                       </div>
@@ -379,14 +386,14 @@ export function DashboardClient({
                   </div>
 
                   <div className="mt-5 flex items-center justify-between gap-2 border-t border-[#F3F4F6] pt-3">
-                    <span className="text-xs text-[#6B7280]">
+                    <span className="text-xs text-[#5B6275]">
                       {formatRelativeTime(doc.updatedAt)}
                     </span>
                     <span
-                      className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                      className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${
                         doc.role === "EDITOR"
-                          ? "border border-[#625efd]/20 bg-[#625efd]/10 text-[#625efd]"
-                          : "border border-amber-200 bg-amber-50 text-amber-700"
+                          ? "border-sky-200 bg-sky-50 text-sky-700"
+                          : "border-amber-200 bg-amber-50 text-amber-700"
                       }`}
                     >
                       {doc.role === "EDITOR" ? "Editor" : "Viewer"}

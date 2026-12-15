@@ -20,6 +20,20 @@ export const shareSelect = {
   user: { select: userSelect },
 } as const;
 
+export const inviteSelect = {
+  id: true,
+  documentId: true,
+  email: true,
+  role: true,
+  token: true,
+  createdAt: true,
+} as const;
+
+export const shareLinkSelect = {
+  access: true,
+  token: true,
+} as const;
+
 export const documentSummarySelect = {
   id: true,
   title: true,
@@ -32,11 +46,18 @@ export const documentSummarySelect = {
     orderBy: { createdAt: "asc" as const },
     select: shareSelect,
   },
+  shareLink: {
+    select: shareLinkSelect,
+  },
 } as const;
 
 export const documentDetailSelect = {
   ...documentSummarySelect,
   content: true,
+  invites: {
+    orderBy: { createdAt: "asc" as const },
+    select: inviteSelect,
+  },
 } as const;
 
 const permissionSelect = {
@@ -44,6 +65,9 @@ const permissionSelect = {
   ownerId: true,
   shares: {
     select: { id: true, userId: true, role: true },
+  },
+  shareLink: {
+    select: { access: true },
   },
 } as const;
 
@@ -89,6 +113,9 @@ export async function listDocumentsForUser(
           where: { userId },
           select: shareSelect,
         },
+        shareLink: {
+          select: shareLinkSelect,
+        },
       },
     }),
   ]);
@@ -120,6 +147,11 @@ export async function createDocumentForUser(
       title: input.title ?? "Untitled Document",
       content: safeContent,
       ownerId,
+      shareLink: {
+        create: {
+          access: "RESTRICTED",
+        },
+      },
     },
     select: documentDetailSelect,
   });
@@ -148,9 +180,17 @@ export async function getDocumentForUser(documentId: string, userId: string) {
     );
   }
 
+  const accessLevel = getUserDocumentAccess(document, userId);
+
   return {
-    document,
-    accessLevel: getUserDocumentAccess(document, userId),
+    document:
+      accessLevel === "OWNER"
+        ? document
+        : {
+            ...document,
+            invites: undefined,
+          },
+    accessLevel,
   };
 }
 
@@ -215,9 +255,17 @@ export async function updateDocumentForUser(
     metadata: { version: document.version },
   });
 
+  const accessLevel = getUserDocumentAccess(document, userId);
+
   return {
-    document,
-    accessLevel: getUserDocumentAccess(document, userId),
+    document:
+      accessLevel === "OWNER"
+        ? document
+        : {
+            ...document,
+            invites: undefined,
+          },
+    accessLevel,
   };
 }
 

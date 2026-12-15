@@ -79,6 +79,18 @@ export const importDocumentRateLimiter =
     maxRequests: 15,
   });
 
+export const shareInviteRateLimiter =
+  new InMemorySlidingWindowRateLimiter({
+    windowMs: 60_000,
+    maxRequests: 40,
+  });
+
+export const realtimeSyncRateLimiter =
+  new InMemorySlidingWindowRateLimiter({
+    windowMs: 10_000,
+    maxRequests: 240,
+  });
+
 /**
  * Enforces a rate limiter for a caller key, throwing a 429 AppError if exceeded.
  */

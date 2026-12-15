@@ -18,12 +18,62 @@ export const updateDocumentSchema = z
     },
   );
 
-export const shareDocumentSchema = z.object({
-  userId: z.string().trim().min(1, "User is required"),
+export const shareDocumentSchema = z
+  .object({
+    email: z.string().trim().email("Enter a valid email address").optional(),
+    userId: z.string().trim().min(1, "User is required").optional(),
+    role: z.enum(["VIEWER", "EDITOR"]),
+  })
+  .refine((data) => Boolean(data.email || data.userId), {
+    message: "Either an email address or userId is required",
+  });
+
+export const updateShareRoleSchema = z.object({
   role: z.enum(["VIEWER", "EDITOR"]),
 });
+
+export const updateLinkAccessSchema = z
+  .object({
+    access: z.enum(["RESTRICTED", "LINK_VIEW", "LINK_EDIT"]).optional(),
+    rotateToken: z.boolean().optional(),
+  })
+  .refine(
+    (data) => data.access !== undefined || data.rotateToken === true,
+    {
+      message: "Provide a link access setting or request token rotation",
+    },
+  );
 
 export const paginationQuerySchema = z.object({
   cursor: z.string().trim().min(1).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(20),
 });
+
+export const realtimePostSchema = z.discriminatedUnion("action", [
+  z.object({
+    action: z.literal("seed"),
+    clientId: z.number().int().nonnegative(),
+    updateBase64: z.string().min(1).max(2_000_000),
+    htmlSnapshot: z.string().max(2_000_000).optional(),
+  }),
+  z.object({
+    action: z.literal("update"),
+    clientId: z.number().int().nonnegative(),
+    updateBase64: z.string().min(1).max(2_000_000),
+    htmlSnapshot: z.string().max(2_000_000).optional(),
+  }),
+  z.object({
+    action: z.literal("title"),
+    clientId: z.number().int().nonnegative(),
+    title: z.string().trim().min(1).max(200),
+  }),
+  z.object({
+    action: z.literal("awareness"),
+    clientId: z.number().int().nonnegative(),
+    awarenessBase64: z.string().min(1).max(64_000),
+  }),
+  z.object({
+    action: z.literal("leave"),
+    clientId: z.number().int().nonnegative(),
+  }),
+]);

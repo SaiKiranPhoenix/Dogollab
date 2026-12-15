@@ -1,10 +1,9 @@
 import { redirect } from "next/navigation";
 import { DocumentEditorClient } from "@/components/DocumentEditorClient";
 import { getCurrentUser } from "@/lib/current-user";
-import { getDocumentForUser } from "@/services/document.service";
-import { listAllUsers } from "@/services/user.service";
 import { AppError } from "@/lib/http";
 import { serializeDocumentDetail } from "@/lib/serialize";
+import { getDocumentForUser } from "@/services/document.service";
 import type { DocumentAccessLevel, DocumentRecord } from "@/types/dogollab";
 
 export const dynamic = "force-dynamic";
@@ -19,8 +18,6 @@ export default async function DocumentPage({
   if (!user) {
     redirect(`/login?callbackUrl=${encodeURIComponent(`/docs/${id}`)}`);
   }
-
-  const users = await listAllUsers();
 
   let initialDocument: DocumentRecord | null = null;
   let initialAccessLevel: DocumentAccessLevel = "NONE";
@@ -41,7 +38,6 @@ export default async function DocumentPage({
   return (
     <DocumentEditorClient
       documentId={id}
-      initialUsers={users}
       activeUser={user}
       initialDocument={initialDocument}
       initialAccessLevel={initialAccessLevel}

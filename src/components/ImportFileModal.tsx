@@ -114,16 +114,16 @@ export function ImportFileModal({
       aria-modal="true"
       aria-labelledby="import-modal-title"
     >
-      <div className="animate-modal-in w-full max-w-md rounded-2xl border border-[#E5E7EB] bg-white p-6 shadow-sm">
+      <div className="animate-modal-in w-full max-w-md rounded-2xl border border-[#E3E6F0] bg-white p-6 shadow-lg">
         <div className="flex items-start justify-between gap-4">
           <div>
             <h2
               id="import-modal-title"
-              className="text-base font-semibold text-[#111827]"
+              className="text-base font-semibold text-[#0E152B]"
             >
               Import File
             </h2>
-            <p className="mt-1 text-sm text-[#6B7280]">
+            <p className="mt-1 text-sm text-[#5B6275]">
               Supports .txt, .md, and .docx (max 2MB)
             </p>
           </div>
@@ -132,7 +132,7 @@ export function ImportFileModal({
             onClick={onClose}
             disabled={uploading}
             aria-label="Close import modal"
-            className="rounded-lg p-1.5 text-[#6B7280] transition-colors duration-150 hover:bg-neutral-100 hover:text-[#111827] disabled:opacity-50"
+            className="rounded-lg p-1.5 text-[#5B6275] transition-colors duration-150 hover:bg-neutral-100 hover:text-[#0E152B] disabled:opacity-50"
           >
             <X className="h-4 w-4" />
           </button>
@@ -169,18 +169,18 @@ export function ImportFileModal({
             className={`flex cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed px-4 py-8 text-center transition-colors duration-150 focus:outline-none focus:ring-2 focus:ring-[#625efd]/30 ${
               isDragging
                 ? "border-[#625efd] bg-[#625efd]/5"
-                : "border-[#D1D5DB] bg-[#FAFAFA] hover:border-[#9CA3AF] hover:bg-neutral-100/60"
+                : "border-[#D1D5DB] bg-[#F7F8FC] hover:border-[#9CA3AF] hover:bg-neutral-100/60"
             }`}
           >
-            <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#E5E7EB] bg-white text-[#625efd]">
+            <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#E3E6F0] bg-white text-[#625efd]">
               <FileUp className="h-5 w-5" />
             </span>
-            <p className="mt-3 text-sm font-medium text-[#111827]">
+            <p className="mt-3 text-sm font-medium text-[#0E152B]">
               {isDragging
                 ? "Drop file to import"
                 : "Drop a file here, or click to browse"}
             </p>
-            <p className="mt-1 text-xs text-[#6B7280]">
+            <p className="mt-1 text-xs text-[#5B6275]">
               Supports .txt, .md, and .docx (max 2MB)
             </p>
             <input
@@ -195,14 +195,14 @@ export function ImportFileModal({
           </div>
 
           {selectedFile && (
-            <div className="flex items-center justify-between gap-3 rounded-xl border border-[#E5E7EB] bg-[#FAFAFA] px-3.5 py-2.5">
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-[#E3E6F0] bg-[#F7F8FC] px-3.5 py-2.5">
               <div className="flex min-w-0 items-center gap-2.5">
                 <FileText className="h-4 w-4 shrink-0 text-[#625efd]" />
                 <div className="min-w-0">
-                  <p className="truncate text-sm font-medium text-[#111827]">
+                  <p className="truncate text-sm font-medium text-[#0E152B]">
                     {selectedFile.name}
                   </p>
-                  <p className="text-xs text-[#6B7280]">
+                  <p className="text-xs text-[#5B6275]">
                     {(selectedFile.size / 1024).toFixed(1)} KB
                   </p>
                 </div>
@@ -212,7 +212,7 @@ export function ImportFileModal({
                 onClick={handleClearFile}
                 disabled={uploading}
                 aria-label="Remove selected file"
-                className="rounded-md p-1 text-[#6B7280] transition-colors duration-150 hover:bg-neutral-200/70 hover:text-[#111827] disabled:opacity-50"
+                className="rounded-md p-1 text-[#5B6275] transition-colors duration-150 hover:bg-neutral-200/70 hover:text-[#0E152B] disabled:opacity-50"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
@@ -233,7 +233,7 @@ export function ImportFileModal({
               type="button"
               onClick={onClose}
               disabled={uploading}
-              className="rounded-lg border border-[#E5E7EB] bg-white px-3.5 py-2 text-sm font-medium text-[#111827] transition-colors duration-150 hover:bg-neutral-50 disabled:opacity-50"
+              className="rounded-lg border border-[#E3E6F0] bg-white px-3.5 py-2 text-sm font-medium text-[#0E152B] transition-colors duration-150 hover:bg-neutral-50 disabled:opacity-50"
             >
               Cancel
             </button>

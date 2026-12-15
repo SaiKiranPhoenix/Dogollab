@@ -1,10 +1,25 @@
 "use client";
 
-import { Loader2, ShieldCheck, Trash2, UserPlus, X } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import {
+  Check,
+  Copy,
+  Globe,
+  Link2,
+  Loader2,
+  Lock,
+  MailPlus,
+  RefreshCw,
+  ShieldCheck,
+  Trash2,
+  X,
+} from "lucide-react";
+import { useEffect, useState } from "react";
 import { getInitials } from "@/lib/format";
 import type {
+  DocumentInviteRecord,
+  DocumentLinkRecord,
   DocumentShareRecord,
+  LinkAccess,
   ShareRole,
   UserSummary,
 } from "@/types/dogollab";
@@ -13,9 +28,10 @@ import { useToast } from "./ToastProvider";
 interface ShareModalProps {
   open: boolean;
   documentId: string;
-  ownerId: string;
+  owner: UserSummary;
   shares: DocumentShareRecord[];
-  users: UserSummary[];
+  invites: DocumentInviteRecord[];
+  shareLink: DocumentLinkRecord | null;
   onClose: () => void;
   onSharesChanged: () => Promise<void>;
 }
@@ -23,22 +39,21 @@ interface ShareModalProps {
 export function ShareModal({
   open,
   documentId,
-  ownerId,
+  owner,
   shares,
-  users,
+  invites,
+  shareLink,
   onClose,
   onSharesChanged,
 }: ShareModalProps) {
   const toast = useToast();
-  const availableUsers = useMemo(
-    () => users.filter((user) => user.id !== ownerId),
-    [users, ownerId],
-  );
 
-  const [selectedUserId, setSelectedUserId] = useState<string>("");
+  const [email, setEmail] = useState("");
   const [role, setRole] = useState<ShareRole>("EDITOR");
   const [submitting, setSubmitting] = useState(false);
-  const [revokingId, setRevokingId] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [linkBusy, setLinkBusy] = useState(false);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -46,24 +61,42 @@ export function ShareModal({
       return;
     }
     function onKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape" && !submitting && !revokingId) {
+      if (event.key === "Escape" && !submitting && !busyId && !linkBusy) {
         onClose();
       }
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, submitting, revokingId, onClose]);
+  }, [open, submitting, busyId, linkBusy, onClose]);
 
   if (!open) {
     return null;
   }
 
-  const targetUserId = selectedUserId || availableUsers[0]?.id || "";
+  const currentLinkAccess: LinkAccess = shareLink?.access ?? "RESTRICTED";
+  const shareUrl =
+    typeof window !== "undefined" && shareLink?.token
+      ? `${window.location.origin}/share/${shareLink.token}`
+      : "";
 
-  async function handleShare(event: React.FormEvent) {
+  async function copyToClipboard(text: string, key: string, message: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedKey(key);
+      toast.success(message);
+      setTimeout(() => {
+        setCopiedKey((curr) => (curr === key ? null : curr));
+      }, 1800);
+    } catch {
+      toast.error("Could not copy link to clipboard.");
+    }
+  }
+
+  async function handleInviteSubmit(event: React.FormEvent) {
     event.preventDefault();
-    if (!targetUserId) {
-      setError("No collaborators available to share with.");
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail) {
+      setError("Enter a teammate's email address.");
       return;
     }
 
@@ -73,13 +106,16 @@ export function ShareModal({
       const response = await fetch(`/api/documents/${documentId}/share`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ userId: targetUserId, role }),
+        body: JSON.stringify({ email: trimmedEmail, role }),
       });
 
       const payload = (await response.json().catch(() => ({}))) as {
+        kind?: "share" | "invite";
         share?: { user?: { name: string } };
+        invite?: { email: string };
         error?: string;
       };
+
       if (!response.ok) {
         const msg = payload.error ?? "Failed to share document.";
         setError(msg);
@@ -87,13 +123,18 @@ export function ShareModal({
         return;
       }
 
-      const collaboratorName =
-        payload.share?.user?.name ??
-        availableUsers.find((u) => u.id === targetUserId)?.name ??
-        "collaborator";
-
+      setEmail("");
       await onSharesChanged();
-      toast.success(`Document shared with ${collaboratorName}`);
+
+      if (payload.kind === "invite") {
+        toast.success(
+          `Invited ${payload.invite?.email ?? trimmedEmail} (pending sign-in)`,
+        );
+      } else {
+        toast.success(
+          `Shared with ${payload.share?.user?.name ?? trimmedEmail}`,
+        );
+      }
     } catch {
       setError("Network error while sharing document.");
       toast.error("Network error while sharing document.");
@@ -102,8 +143,44 @@ export function ShareModal({
     }
   }
 
-  async function handleRevoke(share: DocumentShareRecord) {
-    setRevokingId(share.id);
+  async function handleRoleChange(
+    share: DocumentShareRecord,
+    nextRole: ShareRole,
+  ) {
+    if (nextRole === share.role) {
+      return;
+    }
+    setBusyId(share.id);
+    setError(null);
+    try {
+      const response = await fetch(
+        `/api/documents/${documentId}/share/${share.id}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ role: nextRole }),
+        },
+      );
+      const payload = (await response.json().catch(() => ({}))) as {
+        error?: string;
+      };
+      if (!response.ok) {
+        const msg = payload.error ?? "Failed to update role.";
+        setError(msg);
+        toast.error(msg);
+        return;
+      }
+      await onSharesChanged();
+      toast.success(`Updated ${share.user.name} to ${nextRole.toLowerCase()}`);
+    } catch {
+      toast.error("Network error while updating role.");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleRevokeShare(share: DocumentShareRecord) {
+    setBusyId(share.id);
     setError(null);
     try {
       const response = await fetch(
@@ -120,12 +197,70 @@ export function ShareModal({
         return;
       }
       await onSharesChanged();
-      toast.success("Access revoked");
+      toast.success("Collaborator access revoked");
     } catch {
       setError("Network error while revoking access.");
       toast.error("Network error while revoking access.");
     } finally {
-      setRevokingId(null);
+      setBusyId(null);
+    }
+  }
+
+  async function handleRevokeInvite(invite: DocumentInviteRecord) {
+    setBusyId(invite.id);
+    setError(null);
+    try {
+      const response = await fetch(
+        `/api/documents/${documentId}/invite/${invite.id}`,
+        { method: "DELETE" },
+      );
+      const payload = (await response.json().catch(() => ({}))) as {
+        error?: string;
+      };
+      if (!response.ok) {
+        const msg = payload.error ?? "Failed to cancel invitation.";
+        setError(msg);
+        toast.error(msg);
+        return;
+      }
+      await onSharesChanged();
+      toast.success("Invitation cancelled");
+    } catch {
+      toast.error("Network error while cancelling invitation.");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleLinkUpdate(input: {
+    access?: LinkAccess;
+    rotateToken?: boolean;
+  }) {
+    setLinkBusy(true);
+    setError(null);
+    try {
+      const response = await fetch(`/api/documents/${documentId}/link`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(input),
+      });
+      const payload = (await response.json().catch(() => ({}))) as {
+        error?: string;
+      };
+      if (!response.ok) {
+        const msg = payload.error ?? "Failed to update link settings.";
+        setError(msg);
+        toast.error(msg);
+        return;
+      }
+      await onSharesChanged();
+      toast.success(
+        input.rotateToken ? "Share link rotated" : "Link access updated",
+      );
+    } catch {
+      toast.error("Network error while updating link settings.");
+    } finally {
+      setLinkBusy(false);
     }
   }
 
@@ -137,50 +272,46 @@ export function ShareModal({
       aria-modal="true"
       aria-labelledby="share-modal-title"
     >
-      <div className="animate-modal-in w-full max-w-lg rounded-2xl border border-[#E5E7EB] bg-white p-6 shadow-sm">
+      <div className="animate-modal-in w-full max-w-lg rounded-2xl border border-[#E3E6F0] bg-white p-6 shadow-lg">
         <div className="flex items-start justify-between gap-4">
           <div>
             <h2
               id="share-modal-title"
-              className="text-base font-semibold text-[#111827]"
+              className="text-base font-semibold text-[#0E152B]"
             >
               Share Document
             </h2>
-            <p className="mt-1 text-sm text-[#6B7280]">
-              Grant Editor or Viewer access, or revoke existing collaborators.
+            <p className="mt-1 text-sm text-[#5B6275]">
+              Invite teammates by email or configure share link access.
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close share modal"
-            className="rounded-lg p-1.5 text-[#6B7280] transition-colors duration-150 hover:bg-neutral-100 hover:text-[#111827]"
+            className="rounded-lg p-1.5 text-[#5B6275] transition-colors duration-150 hover:bg-neutral-100 hover:text-[#0E152B]"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <form onSubmit={handleShare} className="mt-5 flex flex-wrap gap-2">
-          <select
-            aria-label="Select collaborator"
-            value={targetUserId}
-            onChange={(event) => setSelectedUserId(event.target.value)}
-            disabled={availableUsers.length === 0 || submitting}
-            className="min-w-44 flex-1 rounded-lg border border-[#E5E7EB] bg-white px-3 py-2 text-sm text-[#111827] transition-colors duration-150 focus:border-[#625efd] focus:outline-none focus:ring-2 focus:ring-[#625efd]/20"
-          >
-            {availableUsers.map((user) => (
-              <option key={user.id} value={user.id}>
-                {user.name} ({user.email})
-              </option>
-            ))}
-          </select>
+        <form onSubmit={handleInviteSubmit} className="mt-5 flex flex-wrap gap-2">
+          <input
+            type="email"
+            aria-label="Collaborator email address"
+            placeholder="teammate@company.com"
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
+            disabled={submitting}
+            className="min-w-44 flex-1 rounded-lg border border-[#E3E6F0] bg-white px-3 py-2 text-sm text-[#0E152B] placeholder:text-[#9CA3AF] transition-colors duration-150 focus:border-[#625efd] focus:outline-none focus:ring-2 focus:ring-[#625efd]/20"
+          />
 
           <select
             aria-label="Select role"
             value={role}
             onChange={(event) => setRole(event.target.value as ShareRole)}
             disabled={submitting}
-            className="rounded-lg border border-[#E5E7EB] bg-white px-3 py-2 text-sm text-[#111827] transition-colors duration-150 focus:border-[#625efd] focus:outline-none focus:ring-2 focus:ring-[#625efd]/20"
+            className="rounded-lg border border-[#E3E6F0] bg-white px-3 py-2 text-sm text-[#0E152B] transition-colors duration-150 focus:border-[#625efd] focus:outline-none focus:ring-2 focus:ring-[#625efd]/20"
           >
             <option value="EDITOR">Editor</option>
             <option value="VIEWER">Viewer</option>
@@ -188,85 +319,253 @@ export function ShareModal({
 
           <button
             type="submit"
-            disabled={submitting || !targetUserId}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[#625efd] px-4 py-2 text-sm font-medium text-white shadow-xs shadow-[#625efd]/25 transition-colors duration-150 hover:bg-[#514ce8] disabled:opacity-50"
+            disabled={submitting || !email.trim()}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#625efd] px-3.5 py-2 text-sm font-medium text-white shadow-xs shadow-[#625efd]/25 transition-colors duration-150 hover:bg-[#514ce8] disabled:cursor-not-allowed disabled:opacity-50"
           >
             {submitting ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              <Loader2 className="h-4 w-4 animate-spin" />
             ) : (
-              <UserPlus className="h-3.5 w-3.5" />
+              <MailPlus className="h-4 w-4" />
             )}
-            {submitting ? "Saving..." : "Share"}
+            Invite
           </button>
         </form>
 
         {error && (
-          <div
-            role="alert"
-            className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700"
-          >
+          <p className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
             {error}
-          </div>
+          </p>
         )}
 
         <div className="mt-6">
-          <h3 className="text-[11px] font-semibold uppercase tracking-wider text-[#6B7280]">
-            Collaborators ({shares.length})
+          <h3 className="text-xs font-medium tracking-wide text-[#5B6275] uppercase">
+            People with access
           </h3>
 
-          {shares.length === 0 ? (
-            <p className="mt-3 rounded-xl border border-dashed border-[#E5E7EB] bg-[#FAFAFA] px-4 py-6 text-center text-sm text-[#6B7280]">
-              Not shared with anyone yet.
-            </p>
-          ) : (
-            <ul
-              data-lenis-prevent
-              className="mt-3 max-h-60 divide-y divide-[#F3F4F6] overflow-y-auto rounded-xl border border-[#E5E7EB]"
-            >
-              {shares.map((share) => (
+          <ul className="mt-2.5 max-h-60 divide-y divide-[#F3F4F6] overflow-y-auto rounded-xl border border-[#E3E6F0] bg-[#F7F8FC]">
+            <li className="flex items-center justify-between gap-3 px-3.5 py-2.5">
+              <div className="flex min-w-0 items-center gap-2.5">
+                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#625efd] text-[11px] font-semibold text-white">
+                  {getInitials(owner.name)}
+                </span>
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-medium text-[#0E152B]">
+                    {owner.name}
+                  </p>
+                  <p className="truncate text-xs text-[#5B6275]">
+                    {owner.email}
+                  </p>
+                </div>
+              </div>
+              <span className="rounded-full border border-[#625efd]/20 bg-[#625efd]/10 px-2.5 py-0.5 text-[11px] font-medium text-[#625efd]">
+                Owner
+              </span>
+            </li>
+
+            {shares.map((share) => (
+              <li
+                key={share.id}
+                className="flex items-center justify-between gap-3 bg-white px-3.5 py-2.5"
+              >
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[#E3E6F0] bg-[#F7F8FC] text-[11px] font-semibold text-[#0E152B]">
+                    {getInitials(share.user.name)}
+                  </span>
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-medium text-[#0E152B]">
+                      {share.user.name}
+                    </p>
+                    <p className="truncate text-xs text-[#5B6275]">
+                      {share.user.email}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex shrink-0 items-center gap-2">
+                  <select
+                    aria-label={`Role for ${share.user.name}`}
+                    value={share.role}
+                    disabled={busyId === share.id}
+                    onChange={(event) =>
+                      void handleRoleChange(
+                        share,
+                        event.target.value as ShareRole,
+                      )
+                    }
+                    className="rounded-lg border border-[#E3E6F0] bg-[#F7F8FC] px-2 py-1 text-xs font-medium text-[#0E152B] focus:border-[#625efd] focus:outline-none"
+                  >
+                    <option value="EDITOR">Editor</option>
+                    <option value="VIEWER">Viewer</option>
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => void handleRevokeShare(share)}
+                    disabled={busyId === share.id}
+                    aria-label={`Revoke access for ${share.user.name}`}
+                    className="rounded-lg p-1.5 text-[#5B6275] transition-colors duration-150 hover:bg-red-50 hover:text-red-600 disabled:opacity-50"
+                  >
+                    {busyId === share.id ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Trash2 className="h-3.5 w-3.5" />
+                    )}
+                  </button>
+                </div>
+              </li>
+            ))}
+
+            {invites.map((invite) => {
+              const inviteUrl =
+                typeof window !== "undefined"
+                  ? `${window.location.origin}/share/${invite.token}`
+                  : "";
+              return (
                 <li
-                  key={share.id}
-                  className="flex items-center justify-between gap-3 px-4 py-3"
+                  key={invite.id}
+                  className="flex items-center justify-between gap-3 bg-white px-3.5 py-2.5"
                 >
                   <div className="flex min-w-0 items-center gap-2.5">
-                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-neutral-100 text-[11px] font-semibold text-[#374151]">
-                      {getInitials(share.user.name)}
+                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-dashed border-[#CBD2E6] bg-[#F7F8FC] text-[11px] font-semibold text-[#5B6275]">
+                      {invite.email.slice(0, 2).toUpperCase()}
                     </span>
                     <div className="min-w-0">
-                      <p className="truncate text-sm font-medium text-[#111827]">
-                        {share.user.name}
+                      <p className="truncate text-sm font-medium text-[#0E152B]">
+                        {invite.email}
                       </p>
-                      <p className="truncate text-xs text-[#6B7280]">
-                        {share.user.email}
+                      <p className="text-[11px] text-[#5B6275]">
+                        Pending sign-in · {invite.role === "EDITOR" ? "Editor" : "Viewer"}
                       </p>
                     </div>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <span
-                      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium ${
-                        share.role === "EDITOR"
-                          ? "border border-[#625efd]/20 bg-[#625efd]/10 text-[#625efd]"
-                          : "border border-[#E5E7EB] bg-[#FAFAFA] text-[#374151]"
-                      }`}
-                    >
-                      <ShieldCheck className="h-3 w-3" />
-                      {share.role === "EDITOR" ? "Editor" : "Viewer"}
-                    </span>
+
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    {inviteUrl && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void copyToClipboard(
+                            inviteUrl,
+                            invite.id,
+                            `Invite link copied for ${invite.email}`,
+                          )
+                        }
+                        title="Copy invite link"
+                        aria-label={`Copy invite link for ${invite.email}`}
+                        className="rounded-lg p-1.5 text-[#5B6275] transition-colors duration-150 hover:bg-[#F7F8FC] hover:text-[#625efd]"
+                      >
+                        {copiedKey === invite.id ? (
+                          <Check className="h-3.5 w-3.5 text-emerald-600" />
+                        ) : (
+                          <Copy className="h-3.5 w-3.5" />
+                        )}
+                      </button>
+                    )}
                     <button
                       type="button"
-                      onClick={() => void handleRevoke(share)}
-                      disabled={revokingId === share.id}
-                      aria-label={`Revoke access for ${share.user.name}`}
-                      className="inline-flex items-center gap-1 rounded-lg border border-red-200 px-2.5 py-1 text-xs font-medium text-red-600 transition-colors duration-150 hover:bg-red-50 disabled:opacity-50"
+                      onClick={() => void handleRevokeInvite(invite)}
+                      disabled={busyId === invite.id}
+                      aria-label={`Cancel invitation for ${invite.email}`}
+                      className="rounded-lg p-1.5 text-[#5B6275] transition-colors duration-150 hover:bg-red-50 hover:text-red-600 disabled:opacity-50"
                     >
-                      <Trash2 className="h-3 w-3" />
-                      {revokingId === share.id ? "Revoking..." : "Revoke"}
+                      {busyId === invite.id ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Trash2 className="h-3.5 w-3.5" />
+                      )}
                     </button>
                   </div>
                 </li>
-              ))}
-            </ul>
-          )}
+              );
+            })}
+
+            {shares.length === 0 && invites.length === 0 && (
+              <li className="flex items-center gap-2 bg-white px-4 py-3 text-xs text-[#5B6275]">
+                <ShieldCheck className="h-4 w-4 text-[#9CA3AF]" />
+                Only you have direct access right now.
+              </li>
+            )}
+          </ul>
+        </div>
+
+        <div className="mt-5 rounded-xl border border-[#E3E6F0] bg-[#F7F8FC] p-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <span className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#E3E6F0] bg-white text-[#625efd]">
+                {currentLinkAccess === "RESTRICTED" ? (
+                  <Lock className="h-4 w-4" />
+                ) : (
+                  <Globe className="h-4 w-4" />
+                )}
+              </span>
+              <div>
+                <p className="text-xs font-semibold text-[#0E152B]">
+                  General link access
+                </p>
+                <p className="text-[11px] text-[#5B6275]">
+                  {currentLinkAccess === "RESTRICTED"
+                    ? "Only invited collaborators can open the link"
+                    : currentLinkAccess === "LINK_EDIT"
+                      ? "Anyone signed in with the link can edit live"
+                      : "Anyone signed in with the link can view"}
+                </p>
+              </div>
+            </div>
+
+            <select
+              aria-label="General link access"
+              value={currentLinkAccess}
+              disabled={linkBusy}
+              onChange={(event) =>
+                void handleLinkUpdate({
+                  access: event.target.value as LinkAccess,
+                })
+              }
+              className="rounded-lg border border-[#E3E6F0] bg-white px-2.5 py-1.5 text-xs font-medium text-[#0E152B] focus:border-[#625efd] focus:outline-none"
+            >
+              <option value="RESTRICTED">Restricted</option>
+              <option value="LINK_VIEW">Anyone with link · View</option>
+              <option value="LINK_EDIT">Anyone with link · Edit</option>
+            </select>
+          </div>
+
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#E3E6F0] pt-3">
+            <button
+              type="button"
+              onClick={() =>
+                void copyToClipboard(
+                  shareUrl || `${window.location.origin}/docs/${documentId}`,
+                  "main-link",
+                  "Document link copied",
+                )
+              }
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#E3E6F0] bg-white px-3 py-1.5 text-xs font-medium text-[#0E152B] transition-colors duration-150 hover:border-[#625efd]/40 hover:text-[#625efd]"
+            >
+              {copiedKey === "main-link" ? (
+                <>
+                  <Check className="h-3.5 w-3.5 text-emerald-600" />
+                  Copied
+                </>
+              ) : (
+                <>
+                  <Link2 className="h-3.5 w-3.5" />
+                  Copy share link
+                </>
+              )}
+            </button>
+
+            <button
+              type="button"
+              disabled={linkBusy}
+              onClick={() => void handleLinkUpdate({ rotateToken: true })}
+              title="Invalidate old link and generate a new token"
+              className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-medium text-[#5B6275] transition-colors duration-150 hover:bg-white hover:text-[#0E152B] disabled:opacity-50"
+            >
+              <RefreshCw
+                className={`h-3 w-3 ${linkBusy ? "animate-spin" : ""}`}
+              />
+              Reset link
+            </button>
+          </div>
         </div>
       </div>
     </div>

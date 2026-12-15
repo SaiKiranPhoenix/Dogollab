@@ -32,7 +32,7 @@ export function LandingFooter({ isSignedIn }: LandingFooterProps) {
               alt="Dogollab logo"
               width={48}
               height={48}
-              className="mx-auto mb-5 h-12 w-12 rounded-xl border border-[#625efd]/20 bg-white p-1 object-contain shadow-xs"
+              className="mx-auto mb-5 h-12 w-12 object-contain"
             />
             <h2 className="font-serif text-4xl tracking-[-0.03em] text-[#0E152B] sm:text-6xl">
               Start with a{" "}

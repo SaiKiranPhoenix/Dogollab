@@ -47,7 +47,7 @@ export function LandingNavbar({ isSignedIn, userName }: LandingNavbarProps) {
             alt="Dogollab logo"
             width={30}
             height={30}
-            className="h-7.5 w-7.5 rounded-lg border border-[#625efd]/20 bg-white p-0.5 object-contain"
+            className="h-7.5 w-7.5 object-contain"
           />
           <span className="text-[15px] font-bold tracking-tight text-[#0E152B]">
             Dogollab

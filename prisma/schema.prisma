@@ -12,25 +12,37 @@ enum ShareRole {
   EDITOR
 }
 
+enum LinkAccess {
+  RESTRICTED
+  LINK_VIEW
+  LINK_EDIT
+}
+
 model User {
-  id        String          @id @default(cuid())
-  name      String
-  email     String          @unique
-  documents Document[]      @relation("OwnedDocuments")
-  shares    DocumentShare[]
-  createdAt DateTime        @default(now())
+  id          String           @id @default(cuid())
+  name        String
+  email       String           @unique
+  documents   Document[]       @relation("OwnedDocuments")
+  shares      DocumentShare[]
+  sentInvites DocumentInvite[] @relation("SentInvites")
+  createdAt   DateTime         @default(now())
 }
 
 model Document {
-  id        String          @id @default(cuid())
-  title     String          @default("Untitled Document")
-  content   String          @default("")
-  version   Int             @default(1)
-  ownerId   String
-  owner     User            @relation("OwnedDocuments", fields: [ownerId], references: [id], onDelete: Cascade)
-  shares    DocumentShare[]
-  createdAt DateTime        @default(now())
-  updatedAt DateTime        @updatedAt
+  id              String               @id @default(cuid())
+  title           String               @default("Untitled Document")
+  content         String               @default("")
+  version         Int                  @default(1)
+  yjsState        Bytes?
+  yjsCompactedSeq Int                  @default(0)
+  ownerId         String
+  owner           User                 @relation("OwnedDocuments", fields: [ownerId], references: [id], onDelete: Cascade)
+  shares          DocumentShare[]
+  invites         DocumentInvite[]
+  shareLink       DocumentLink?
+  crdtUpdates     DocumentCrdtUpdate[]
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
 
   @@index([ownerId, updatedAt(sort: Desc)])
   @@index([updatedAt])
@@ -48,4 +60,43 @@ model DocumentShare {
   @@unique([documentId, userId])
   @@index([userId])
   @@index([documentId])
+}
+
+model DocumentInvite {
+  id          String    @id @default(cuid())
+  documentId  String
+  email       String
+  role        ShareRole @default(VIEWER)
+  invitedById String
+  token       String    @unique @default(cuid())
+  document    Document  @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  invitedBy   User      @relation("SentInvites", fields: [invitedById], references: [id], onDelete: Cascade)
+  createdAt   DateTime  @default(now())
+
+  @@unique([documentId, email])
+  @@index([email])
+  @@index([documentId])
+}
+
+model DocumentLink {
+  id         String     @id @default(cuid())
+  documentId String     @unique
+  token      String     @unique @default(cuid())
+  access     LinkAccess @default(RESTRICTED)
+  document   Document   @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  createdAt  DateTime   @default(now())
+  updatedAt  DateTime   @updatedAt
+
+  @@index([token])
+}
+
+model DocumentCrdtUpdate {
+  seq        Int      @id @default(autoincrement())
+  documentId String
+  actorId    String
+  update     Bytes
+  createdAt  DateTime @default(now())
+  document   Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@index([documentId, seq])
 }

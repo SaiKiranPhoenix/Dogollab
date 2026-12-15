@@ -71,7 +71,7 @@ export function LoginCard({ callbackUrl, errorCode }: LoginCardProps) {
             alt="Dogollab logo"
             width={48}
             height={48}
-            className="mx-auto h-12 w-12 rounded-xl border border-[#625efd]/20 bg-white p-1 object-contain shadow-xs"
+            className="mx-auto h-12 w-12 object-contain"
           />
           <h1 className="mt-5 font-serif text-4xl tracking-[-0.03em] text-[#0E152B]">
             Welcome to <span className="italic text-[#625efd]">Dogollab.</span>

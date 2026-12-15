@@ -1,7 +1,10 @@
 import type {
+  DocumentInviteRecord,
+  DocumentLinkRecord,
   DocumentRecord,
   DocumentShareRecord,
   DocumentSummaryRecord,
+  LinkAccess,
   ShareRole,
   SharedDocumentRecord,
   UserSummary,
@@ -16,6 +19,20 @@ interface RawShare {
   user: UserSummary;
 }
 
+interface RawInvite {
+  id: string;
+  documentId: string;
+  email: string;
+  role: ShareRole;
+  token: string;
+  createdAt: Date;
+}
+
+interface RawShareLink {
+  access: LinkAccess;
+  token: string;
+}
+
 interface RawDocumentSummary {
   id: string;
   title: string;
@@ -25,10 +42,12 @@ interface RawDocumentSummary {
   updatedAt: Date;
   owner: UserSummary;
   shares: RawShare[];
+  shareLink?: RawShareLink | null;
 }
 
 interface RawDocumentDetail extends RawDocumentSummary {
   content: string;
+  invites?: RawInvite[];
 }
 
 function serializeShare(share: RawShare): DocumentShareRecord {
@@ -38,14 +57,38 @@ function serializeShare(share: RawShare): DocumentShareRecord {
   };
 }
 
+function serializeInvite(invite: RawInvite): DocumentInviteRecord {
+  return {
+    ...invite,
+    createdAt: invite.createdAt.toISOString(),
+  };
+}
+
+function serializeShareLink(
+  shareLink?: RawShareLink | null,
+): DocumentLinkRecord | null {
+  if (!shareLink) {
+    return null;
+  }
+  return {
+    access: shareLink.access,
+    token: shareLink.token,
+  };
+}
+
 export function serializeDocumentSummary(
   doc: RawDocumentSummary,
 ): DocumentSummaryRecord {
   return {
-    ...doc,
+    id: doc.id,
+    title: doc.title,
+    version: doc.version,
+    ownerId: doc.ownerId,
+    owner: doc.owner,
     createdAt: doc.createdAt.toISOString(),
     updatedAt: doc.updatedAt.toISOString(),
     shares: doc.shares.map(serializeShare),
+    shareLink: serializeShareLink(doc.shareLink),
   };
 }
 
@@ -64,5 +107,6 @@ export function serializeDocumentDetail(
   return {
     ...serializeDocumentSummary(doc),
     content: doc.content,
+    ...(doc.invites ? { invites: doc.invites.map(serializeInvite) } : {}),
   };
 }

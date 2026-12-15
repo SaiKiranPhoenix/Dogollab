@@ -1,5 +1,13 @@
 export type ShareRole = "VIEWER" | "EDITOR";
+export type LinkAccess = "RESTRICTED" | "LINK_VIEW" | "LINK_EDIT";
 export type DocumentAccessLevel = "OWNER" | ShareRole | "NONE";
+export type ConnectionStatus =
+  | "connecting"
+  | "synced"
+  | "syncing"
+  | "offline"
+  | "revoked"
+  | "error";
 
 export interface UserSummary {
   id: string;
@@ -17,6 +25,20 @@ export interface DocumentShareRecord {
   user: UserSummary;
 }
 
+export interface DocumentInviteRecord {
+  id: string;
+  documentId: string;
+  email: string;
+  role: ShareRole;
+  token: string;
+  createdAt?: string;
+}
+
+export interface DocumentLinkRecord {
+  access: LinkAccess;
+  token: string;
+}
+
 export interface DocumentSummaryRecord {
   id: string;
   title: string;
@@ -24,14 +46,25 @@ export interface DocumentSummaryRecord {
   ownerId: string;
   owner: UserSummary;
   shares: DocumentShareRecord[];
+  shareLink?: DocumentLinkRecord | null;
   createdAt: string;
   updatedAt: string;
 }
 
 export interface DocumentRecord extends DocumentSummaryRecord {
   content: string;
+  invites?: DocumentInviteRecord[];
 }
 
 export interface SharedDocumentRecord extends DocumentSummaryRecord {
   role: ShareRole;
+}
+
+export interface RealtimePeer {
+  clientId: number;
+  userId: string;
+  name: string;
+  email: string;
+  color: string;
+  isSelf?: boolean;
 }

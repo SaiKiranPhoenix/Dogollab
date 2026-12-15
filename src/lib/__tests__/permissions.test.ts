@@ -50,4 +50,25 @@ describe("document permissions", () => {
       expect(canManageShares(sampleDoc, userId)).toBe(false);
     }
   });
+
+  it("applies LINK_VIEW and LINK_EDIT policies for signed-in users without granting ownership", () => {
+    const viewLinkDoc: PermissionDocument = {
+      ...sampleDoc,
+      shareLink: { access: "LINK_VIEW" },
+    };
+    expect(getUserDocumentAccess(viewLinkDoc, "user-stranger")).toBe("VIEWER");
+    expect(canReadDocument(viewLinkDoc, "user-stranger")).toBe(true);
+    expect(canEditDocument(viewLinkDoc, "user-stranger")).toBe(false);
+    expect(getUserDocumentAccess(viewLinkDoc, "user-bob")).toBe("EDITOR");
+    expect(getUserDocumentAccess(viewLinkDoc, null)).toBe("NONE");
+
+    const editLinkDoc: PermissionDocument = {
+      ...sampleDoc,
+      shareLink: { access: "LINK_EDIT" },
+    };
+    expect(getUserDocumentAccess(editLinkDoc, "user-stranger")).toBe("EDITOR");
+    expect(canEditDocument(editLinkDoc, "user-stranger")).toBe(true);
+    expect(canManageShares(editLinkDoc, "user-stranger")).toBe(false);
+    expect(canDeleteDocument(editLinkDoc, "user-stranger")).toBe(false);
+  });
 });

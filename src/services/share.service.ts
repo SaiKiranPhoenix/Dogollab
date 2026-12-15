@@ -1,52 +1,156 @@
+import { randomUUID } from "node:crypto";
 import { emitDomainEvent } from "@/lib/events";
 import { AppError } from "@/lib/http";
-import { canManageShares, type ShareRole } from "@/lib/permissions";
+import {
+  canManageShares,
+  canReadDocument,
+  type LinkAccess,
+  type ShareRole,
+} from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
+import { realtimeBroker } from "@/lib/realtime-broker";
 import {
   getDocumentPermissionsOrThrow,
+  inviteSelect,
+  shareLinkSelect,
   shareSelect,
 } from "./document.service";
-import { findUserById } from "./user.service";
+import { findUserByEmail, findUserById } from "./user.service";
+
+async function ensureDocumentShareLink(documentId: string) {
+  return prisma.documentLink.upsert({
+    where: { documentId },
+    update: {},
+    create: { documentId, access: "RESTRICTED" },
+    select: shareLinkSelect,
+  });
+}
 
 export async function shareDocumentForOwner(
   documentId: string,
   actorUserId: string,
-  input: { userId: string; role: ShareRole },
+  input: { userId?: string; email?: string; role: ShareRole },
 ) {
   const existing = await getDocumentPermissionsOrThrow(documentId);
   if (!canManageShares(existing, actorUserId)) {
     throw new AppError("Only the document owner can share this document", 403);
   }
-  if (input.userId === existing.ownerId) {
-    throw new AppError("Cannot share a document with its owner", 400);
+
+  let targetUser = input.userId ? await findUserById(input.userId) : null;
+  const normalizedEmail = input.email?.trim().toLowerCase();
+
+  if (!targetUser && normalizedEmail) {
+    targetUser = await findUserByEmail(normalizedEmail);
   }
 
-  const targetUser = await findUserById(input.userId);
-  if (!targetUser) {
+  await ensureDocumentShareLink(documentId);
+
+  if (targetUser) {
+    if (targetUser.id === existing.ownerId) {
+      throw new AppError("Cannot share a document with its owner", 400);
+    }
+
+    const share = await prisma.$transaction(async (tx) => {
+      const upserted = await tx.documentShare.upsert({
+        where: {
+          documentId_userId: {
+            documentId,
+            userId: targetUser.id,
+          },
+        },
+        update: { role: input.role },
+        create: {
+          documentId,
+          userId: targetUser.id,
+          role: input.role,
+        },
+        select: shareSelect,
+      });
+
+      await tx.documentInvite.deleteMany({
+        where: { documentId, email: targetUser.email.toLowerCase() },
+      });
+
+      return upserted;
+    });
+
+    realtimeBroker.broadcast(documentId, { type: "permissions-changed" });
+
+    emitDomainEvent({
+      event: "document.shared",
+      actorId: actorUserId,
+      documentId,
+      metadata: { targetUserId: targetUser.id, role: input.role },
+    });
+
+    return { kind: "share" as const, share };
+  }
+
+  if (!normalizedEmail) {
     throw new AppError("Collaborator user not found", 404);
   }
 
-  const share = await prisma.documentShare.upsert({
+  const owner = await findUserById(existing.ownerId);
+  if (owner && owner.email.toLowerCase() === normalizedEmail) {
+    throw new AppError("Cannot share a document with its owner", 400);
+  }
+
+  const invite = await prisma.documentInvite.upsert({
     where: {
-      documentId_userId: {
+      documentId_email: {
         documentId,
-        userId: targetUser.id,
+        email: normalizedEmail,
       },
     },
-    update: { role: input.role },
+    update: { role: input.role, invitedById: actorUserId },
     create: {
       documentId,
-      userId: targetUser.id,
+      email: normalizedEmail,
       role: input.role,
+      invitedById: actorUserId,
     },
-    select: shareSelect,
+    select: inviteSelect,
   });
 
   emitDomainEvent({
     event: "document.shared",
     actorId: actorUserId,
     documentId,
-    metadata: { targetUserId: targetUser.id, role: input.role },
+    metadata: { invitedEmail: normalizedEmail, role: input.role },
+  });
+
+  return { kind: "invite" as const, invite };
+}
+
+export async function updateShareRoleForOwner(
+  documentId: string,
+  shareId: string,
+  actorUserId: string,
+  role: ShareRole,
+) {
+  const existing = await getDocumentPermissionsOrThrow(documentId);
+  if (!canManageShares(existing, actorUserId)) {
+    throw new AppError("Only the document owner can update permissions", 403);
+  }
+
+  const targetShare = existing.shares.find((entry) => entry.id === shareId);
+  if (!targetShare) {
+    throw new AppError("Share not found", 404);
+  }
+
+  const share = await prisma.documentShare.update({
+    where: { id: shareId },
+    data: { role },
+    select: shareSelect,
+  });
+
+  realtimeBroker.broadcast(documentId, { type: "permissions-changed" });
+
+  emitDomainEvent({
+    event: "document.shared",
+    actorId: actorUserId,
+    documentId,
+    metadata: { targetUserId: share.userId, role },
   });
 
   return { share };
@@ -62,12 +166,17 @@ export async function revokeShareForOwner(
     throw new AppError("Only the document owner can revoke access", 403);
   }
 
-  const shareExists = existing.shares.some((entry) => entry.id === shareId);
-  if (!shareExists) {
+  const targetShare = existing.shares.find((entry) => entry.id === shareId);
+  if (!targetShare) {
     throw new AppError("Share not found", 404);
   }
 
   await prisma.documentShare.delete({ where: { id: shareId } });
+
+  realtimeBroker.broadcast(documentId, {
+    type: "permissions-changed",
+    revokedUserId: targetShare.userId,
+  });
 
   emitDomainEvent({
     event: "document.shared",
@@ -77,4 +186,157 @@ export async function revokeShareForOwner(
   });
 
   return { revoked: true as const, id: shareId };
+}
+
+export async function revokeInviteForOwner(
+  documentId: string,
+  inviteId: string,
+  actorUserId: string,
+) {
+  const existing = await getDocumentPermissionsOrThrow(documentId);
+  if (!canManageShares(existing, actorUserId)) {
+    throw new AppError("Only the document owner can revoke invitations", 403);
+  }
+
+  const deleted = await prisma.documentInvite.deleteMany({
+    where: { id: inviteId, documentId },
+  });
+  if (deleted.count === 0) {
+    throw new AppError("Invitation not found", 404);
+  }
+
+  emitDomainEvent({
+    event: "document.shared",
+    actorId: actorUserId,
+    documentId,
+    metadata: { revokedInviteId: inviteId },
+  });
+
+  return { revoked: true as const, id: inviteId };
+}
+
+export async function updateDocumentLinkForOwner(
+  documentId: string,
+  actorUserId: string,
+  input: { access?: LinkAccess; rotateToken?: boolean },
+) {
+  const existing = await getDocumentPermissionsOrThrow(documentId);
+  if (!canManageShares(existing, actorUserId)) {
+    throw new AppError("Only the document owner can update link access", 403);
+  }
+
+  const nextToken = input.rotateToken ? randomUUID() : undefined;
+  const shareLink = await prisma.documentLink.upsert({
+    where: { documentId },
+    update: {
+      ...(input.access !== undefined ? { access: input.access } : {}),
+      ...(nextToken ? { token: nextToken } : {}),
+    },
+    create: {
+      documentId,
+      access: input.access ?? "RESTRICTED",
+      ...(nextToken ? { token: nextToken } : {}),
+    },
+    select: shareLinkSelect,
+  });
+
+  realtimeBroker.broadcast(documentId, {
+    type: "permissions-changed",
+    linkAccess: shareLink.access,
+  });
+
+  emitDomainEvent({
+    event: "document.shared",
+    actorId: actorUserId,
+    documentId,
+    metadata: {
+      linkAccess: shareLink.access,
+      rotatedToken: Boolean(input.rotateToken),
+    },
+  });
+
+  return { shareLink };
+}
+
+export async function resolveShareTokenForUser(
+  token: string,
+  actorUser: { id: string; email: string },
+) {
+  const invite = await prisma.documentInvite.findUnique({
+    where: { token },
+    select: {
+      id: true,
+      documentId: true,
+      email: true,
+      role: true,
+      document: { select: { ownerId: true } },
+    },
+  });
+
+  if (invite) {
+    if (invite.email.toLowerCase() !== actorUser.email.toLowerCase()) {
+      throw new AppError(
+        `This invitation was sent to ${invite.email}. Sign in with that Google account to accept.`,
+        403,
+      );
+    }
+
+    await prisma.$transaction(async (tx) => {
+      if (invite.document.ownerId !== actorUser.id) {
+        await tx.documentShare.upsert({
+          where: {
+            documentId_userId: {
+              documentId: invite.documentId,
+              userId: actorUser.id,
+            },
+          },
+          update: { role: invite.role },
+          create: {
+            documentId: invite.documentId,
+            userId: actorUser.id,
+            role: invite.role,
+          },
+        });
+      }
+      await tx.documentInvite.delete({ where: { id: invite.id } });
+    });
+
+    return { documentId: invite.documentId, claimed: true as const };
+  }
+
+  const link = await prisma.documentLink.findUnique({
+    where: { token },
+    select: {
+      access: true,
+      documentId: true,
+      document: {
+        select: {
+          ownerId: true,
+          shares: { select: { userId: true, role: true } },
+        },
+      },
+    },
+  });
+
+  if (!link) {
+    throw new AppError("Share link is invalid or has expired.", 404);
+  }
+
+  const canRead = canReadDocument(
+    {
+      ownerId: link.document.ownerId,
+      shares: link.document.shares,
+      linkAccess: link.access,
+    },
+    actorUser.id,
+  );
+
+  if (!canRead) {
+    throw new AppError(
+      "This document link is restricted. Ask the owner to invite your email.",
+      403,
+    );
+  }
+
+  return { documentId: link.documentId, claimed: false as const };
 }

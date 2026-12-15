@@ -1,5 +1,7 @@
 "use client";
 
+import Collaboration from "@tiptap/extension-collaboration";
+import CollaborationCaret from "@tiptap/extension-collaboration-caret";
 import Underline from "@tiptap/extension-underline";
 import { EditorContent, useEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
@@ -14,13 +16,15 @@ import {
 } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { countTextStats } from "@/lib/format";
+import type { DogollabRealtimeProvider } from "@/lib/realtime-client";
 
 interface TiptapEditorProps {
-  documentId: string;
-  content: string;
+  provider: DogollabRealtimeProvider;
   editable: boolean;
-  onChange: (html: string) => void;
+  seedHtml: string | null;
+  onSeedCompleted: () => void;
   onStatsChange?: (stats: { words: number; chars: number }) => void;
+  onRegisterHtmlGetter?: (getter: () => string) => void;
 }
 
 interface ToolbarButtonProps {
@@ -52,7 +56,7 @@ function ToolbarButton({
       className={`inline-flex h-8 w-8 items-center justify-center rounded-lg text-sm transition-colors duration-150 ${
         active
           ? "bg-[#625efd]/12 text-[#625efd]"
-          : "text-[#6B7280] hover:bg-neutral-100 hover:text-[#111827]"
+          : "text-[#5B6275] hover:bg-neutral-100 hover:text-[#0E152B]"
       } disabled:cursor-not-allowed disabled:opacity-40`}
     >
       {children}
@@ -61,41 +65,55 @@ function ToolbarButton({
 }
 
 export function TiptapEditor({
-  documentId,
-  content,
+  provider,
   editable,
-  onChange,
+  seedHtml,
+  onSeedCompleted,
   onStatsChange,
+  onRegisterHtmlGetter,
 }: TiptapEditorProps) {
-  const onChangeRef = useRef(onChange);
   const onStatsRef = useRef(onStatsChange);
-  const suppressUpdateRef = useRef(false);
-  const lastDocIdRef = useRef(documentId);
-
-  useEffect(() => {
-    onChangeRef.current = onChange;
-  }, [onChange]);
+  const onSeedCompletedRef = useRef(onSeedCompleted);
+  const seededRef = useRef(false);
 
   useEffect(() => {
     onStatsRef.current = onStatsChange;
   }, [onStatsChange]);
 
-  const editor = useEditor({
-    extensions: [StarterKit, Underline],
-    content,
-    editable,
-    immediatelyRender: false,
-    onCreate: ({ editor: currentEditor }) => {
-      onStatsRef.current?.(countTextStats(currentEditor.getText()));
+  useEffect(() => {
+    onSeedCompletedRef.current = onSeedCompleted;
+  }, [onSeedCompleted]);
+
+  const editor = useEditor(
+    {
+      extensions: [
+        StarterKit.configure({
+          undoRedo: false,
+        }),
+        Underline,
+        Collaboration.configure({
+          document: provider.doc,
+        }),
+        CollaborationCaret.configure({
+          provider,
+          user: {
+            name: provider.user.name,
+            color: provider.userColor,
+          },
+        }),
+      ],
+      editable,
+      immediatelyRender: false,
+      onCreate: ({ editor: currentEditor }) => {
+        onStatsRef.current?.(countTextStats(currentEditor.getText()));
+        onRegisterHtmlGetter?.(() => currentEditor.getHTML());
+      },
+      onUpdate: ({ editor: currentEditor }) => {
+        onStatsRef.current?.(countTextStats(currentEditor.getText()));
+      },
     },
-    onUpdate: ({ editor: currentEditor }) => {
-      onStatsRef.current?.(countTextStats(currentEditor.getText()));
-      if (suppressUpdateRef.current) {
-        return;
-      }
-      onChangeRef.current(currentEditor.getHTML());
-    },
-  });
+    [provider],
+  );
 
   useEffect(() => {
     if (!editor) {
@@ -105,22 +123,37 @@ export function TiptapEditor({
   }, [editor, editable]);
 
   useEffect(() => {
-    if (!editor) {
+    if (!editor || !seedHtml || seededRef.current) {
       return;
     }
-    const docChanged = lastDocIdRef.current !== documentId;
-    if (docChanged || (!editor.isFocused && content !== editor.getHTML())) {
-      lastDocIdRef.current = documentId;
-      suppressUpdateRef.current = true;
-      editor.commands.setContent(content || "<p></p>", { emitUpdate: false });
-      suppressUpdateRef.current = false;
-      onStatsRef.current?.(countTextStats(editor.getText()));
+
+    const fragment = provider.doc.getXmlFragment("default");
+    if (fragment.length > 0) {
+      seededRef.current = true;
+      onSeedCompletedRef.current();
+      return;
     }
-  }, [editor, documentId, content]);
+
+    seededRef.current = true;
+
+    if (editable) {
+      provider.doc.transact(() => {
+        editor.commands.setContent(seedHtml || "<p></p>", { emitUpdate: false });
+      }, "seed");
+      void provider.commitSeed(editor.getHTML()).finally(() => {
+        onSeedCompletedRef.current();
+      });
+    } else {
+      editor.commands.setContent(seedHtml || "<p></p>", { emitUpdate: false });
+      onSeedCompletedRef.current();
+    }
+
+    onStatsRef.current?.(countTextStats(editor.getText()));
+  }, [editor, editable, provider, seedHtml]);
 
   if (!editor) {
     return (
-      <div className="rounded-2xl border border-[#E5E7EB] bg-white p-10">
+      <div className="rounded-2xl border border-[#E3E6F0] bg-white p-10">
         <div className="h-6 w-48 animate-pulse rounded bg-neutral-100" />
         <div className="mt-4 h-4 w-full animate-pulse rounded bg-neutral-100" />
         <div className="mt-2 h-4 w-3/4 animate-pulse rounded bg-neutral-100" />
@@ -129,14 +162,18 @@ export function TiptapEditor({
   }
 
   return (
-    <div className="overflow-hidden rounded-2xl border border-[#E5E7EB] bg-white">
+    <div className="overflow-hidden rounded-2xl border border-[#E3E6F0] bg-white shadow-xs">
       {editable && (
         <div
           role="toolbar"
           aria-label="Formatting toolbar"
-          className="flex flex-wrap items-center gap-1 border-b border-[#E5E7EB] bg-[#FAFAFA]/90 px-4 py-2"
+          className="flex flex-wrap items-center gap-1 border-b border-[#E3E6F0] bg-[#F7F8FC]/90 px-4 py-2"
         >
-          <div className="flex items-center gap-0.5" role="group" aria-label="Text style">
+          <div
+            className="flex items-center gap-0.5"
+            role="group"
+            aria-label="Text style"
+          >
             <ToolbarButton
               label="Bold"
               tooltip="Bold (⌘B)"
@@ -165,9 +202,13 @@ export function TiptapEditor({
             </ToolbarButton>
           </div>
 
-          <span className="mx-1.5 h-4 w-px bg-[#E5E7EB]" aria-hidden="true" />
+          <span className="mx-1.5 h-4 w-px bg-[#E3E6F0]" aria-hidden="true" />
 
-          <div className="flex items-center gap-0.5" role="group" aria-label="Headings">
+          <div
+            className="flex items-center gap-0.5"
+            role="group"
+            aria-label="Headings"
+          >
             <ToolbarButton
               label="Heading 1"
               tooltip="Heading 1"
@@ -191,9 +232,13 @@ export function TiptapEditor({
             </ToolbarButton>
           </div>
 
-          <span className="mx-1.5 h-4 w-px bg-[#E5E7EB]" aria-hidden="true" />
+          <span className="mx-1.5 h-4 w-px bg-[#E3E6F0]" aria-hidden="true" />
 
-          <div className="flex items-center gap-0.5" role="group" aria-label="Lists">
+          <div
+            className="flex items-center gap-0.5"
+            role="group"
+            aria-label="Lists"
+          >
             <ToolbarButton
               label="Bullet List"
               tooltip="Bullet List"

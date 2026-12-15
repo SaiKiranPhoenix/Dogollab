@@ -1,4 +1,5 @@
 export type ShareRole = "VIEWER" | "EDITOR";
+export type LinkAccess = "RESTRICTED" | "LINK_VIEW" | "LINK_EDIT";
 export type DocumentAccessLevel = "OWNER" | ShareRole | "NONE";
 
 export interface PermissionShare {
@@ -9,10 +10,17 @@ export interface PermissionShare {
 export interface PermissionDocument {
   ownerId: string;
   shares: PermissionShare[];
+  linkAccess?: LinkAccess | null;
+  shareLink?: { access: LinkAccess } | null;
+}
+
+function resolveLinkAccess(doc: PermissionDocument): LinkAccess {
+  return doc.linkAccess ?? doc.shareLink?.access ?? "RESTRICTED";
 }
 
 /**
- * Resolves the effective access level a user has on a document.
+ * Resolves the effective access level a user has on a document,
+ * combining ownership, explicit collaborator shares, and document link policy.
  */
 export function getUserDocumentAccess(
   doc: PermissionDocument,
@@ -27,7 +35,17 @@ export function getUserDocumentAccess(
   }
 
   const share = doc.shares.find((entry) => entry.userId === userId);
-  return share ? share.role : "NONE";
+  const linkAccess = resolveLinkAccess(doc);
+
+  if (share?.role === "EDITOR" || linkAccess === "LINK_EDIT") {
+    return "EDITOR";
+  }
+
+  if (share?.role === "VIEWER" || linkAccess === "LINK_VIEW") {
+    return "VIEWER";
+  }
+
+  return "NONE";
 }
 
 /**
@@ -62,7 +80,7 @@ export function canDeleteDocument(
 }
 
 /**
- * Returns true if the user can manage shares on the document (owner only).
+ * Returns true if the user can manage shares and link access (owner only).
  */
 export function canManageShares(
   doc: PermissionDocument,

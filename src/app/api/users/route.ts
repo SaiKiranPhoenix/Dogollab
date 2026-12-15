@@ -1,10 +1,13 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/current-user";
 import { errorResponse } from "@/lib/http";
-import { listAllUsers } from "@/services/user.service";
 
 export const dynamic = "force-dynamic";
 
+/**
+ * Returns only the authenticated active user profile rather than dumping
+ * the entire global user directory.
+ */
 export async function GET() {
   try {
     const user = await getCurrentUser();
@@ -12,9 +15,8 @@ export async function GET() {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const users = await listAllUsers();
-    return NextResponse.json({ users, activeUser: user });
+    return NextResponse.json({ users: [], activeUser: user });
   } catch (error) {
-    return errorResponse(error, "Failed to load users");
+    return errorResponse(error, "Failed to load user profile");
   }
 }

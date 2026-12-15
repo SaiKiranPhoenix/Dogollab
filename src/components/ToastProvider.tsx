@@ -67,7 +67,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
           <div
             key={toast.id}
             role="status"
-            className="animate-toast-in pointer-events-auto flex items-center gap-2.5 rounded-xl border border-[#E5E7EB] bg-white px-3.5 py-2.5 text-sm text-[#111827] shadow-sm"
+            className="animate-toast-in pointer-events-auto flex items-center gap-2.5 rounded-xl border border-[#E3E6F0] bg-white px-3.5 py-2.5 text-sm text-[#0E152B] shadow-md shadow-[#0E152B]/8"
           >
             {toast.variant === "success" && (
               <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
@@ -78,14 +78,14 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
             {toast.variant === "info" && (
               <Info className="h-4 w-4 shrink-0 text-[#625efd]" />
             )}
-            <p className="flex-1 text-[13px] font-medium text-[#111827]">
+            <p className="flex-1 text-[13px] font-medium text-[#0E152B]">
               {toast.message}
             </p>
             <button
               type="button"
               onClick={() => dismiss(toast.id)}
               aria-label="Dismiss notification"
-              className="rounded-md p-1 text-[#6B7280] transition-colors duration-150 hover:bg-neutral-100 hover:text-[#111827]"
+              className="rounded-md p-1 text-[#5B6275] transition-colors duration-150 hover:bg-slate-100 hover:text-[#0E152B]"
             >
               <X className="h-3.5 w-3.5" />
             </button>
