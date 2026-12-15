@@ -2,6 +2,7 @@
 
 import { LogOut } from "lucide-react";
 import Image from "next/image";
+import Link from "next/link";
 import { signOut } from "next-auth/react";
 import { getInitials } from "@/lib/format";
 import type { UserSummary } from "@/types/dogollab";
@@ -16,9 +17,11 @@ export function NavbarAuth({ activeUser }: NavbarAuthProps) {
 
   return (
     <div className="flex items-center gap-2.5">
-      <div
-        title={activeUser.email}
-        className="flex items-center gap-2 rounded-lg border border-[#E3E6F0] bg-white px-2.5 py-1"
+      <Link
+        href="/profile"
+        title={`Open profile (${activeUser.email})`}
+        aria-label={`Open profile for ${displayName}`}
+        className="group flex items-center gap-2 rounded-lg border border-[#E3E6F0] bg-white px-2.5 py-1 transition-all duration-150 hover:border-[#625efd]/45 hover:bg-[#F7F8FC]"
       >
         {avatarUrl ? (
           <Image
@@ -27,22 +30,22 @@ export function NavbarAuth({ activeUser }: NavbarAuthProps) {
             width={22}
             height={22}
             unoptimized
-            className="h-5.5 w-5.5 rounded-full object-cover"
+            className="h-5.5 w-5.5 rounded-full object-cover ring-1 ring-[#E3E6F0] transition-transform duration-150 group-hover:scale-105"
           />
         ) : (
-          <span className="flex h-5.5 w-5.5 items-center justify-center rounded-full bg-[#625efd]/12 text-[10px] font-semibold text-[#625efd]">
+          <span className="flex h-5.5 w-5.5 items-center justify-center rounded-full bg-[#625efd]/12 text-[10px] font-semibold text-[#625efd] transition-transform duration-150 group-hover:scale-105">
             {getInitials(displayName)}
           </span>
         )}
         <div className="hidden min-w-0 sm:block">
-          <p className="max-w-36 truncate text-[12px] font-medium leading-tight text-[#0E152B]">
+          <p className="max-w-36 truncate text-[12px] font-medium leading-tight text-[#0E152B] transition-colors duration-150 group-hover:text-[#625efd]">
             {displayName}
           </p>
           <p className="max-w-40 truncate text-[10px] leading-tight text-[#5B6275]">
             {activeUser.email}
           </p>
         </div>
-      </div>
+      </Link>
 
       <button
         type="button"

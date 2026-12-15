@@ -49,6 +49,14 @@ export const paginationQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(20),
 });
 
+export const updateProfileSchema = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(1, "Display name cannot be empty")
+    .max(80, "Display name must be 80 characters or fewer"),
+});
+
 export const realtimePostSchema = z.discriminatedUnion("action", [
   z.object({
     action: z.literal("seed"),

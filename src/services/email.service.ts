@@ -157,10 +157,12 @@ export async function sendDocumentInviteEmail(
 
   const smtpUrl = process.env.SMTP_URL?.trim();
   const smtpHost = process.env.SMTP_HOST?.trim();
-  if (smtpUrl || smtpHost) {
+  const smtpUser = process.env.SMTP_USER?.trim();
+  const smtpPass = process.env.SMTP_PASS?.trim();
+  if (smtpUrl || (smtpHost && smtpUser && smtpPass)) {
     const from =
       process.env.EMAIL_FROM?.trim() ||
-      process.env.SMTP_USER?.trim() ||
+      smtpUser ||
       "no-reply@dogollab.local";
     try {
       return await sendViaSmtp(from, input.toEmail, content);
@@ -175,7 +177,8 @@ export async function sendDocumentInviteEmail(
 
   return {
     status: "skipped",
-    reason:
-      "Email transport is not configured yet (set RESEND_API_KEY or SMTP_HOST/SMTP_USER/SMTP_PASS in .env).",
+    reason: smtpHost
+      ? "SMTP credentials incomplete — set SMTP_USER and SMTP_PASS (Gmail App Password) in .env."
+      : "Email transport is not configured yet (set SMTP_HOST/SMTP_USER/SMTP_PASS or RESEND_API_KEY in .env).",
   };
 }

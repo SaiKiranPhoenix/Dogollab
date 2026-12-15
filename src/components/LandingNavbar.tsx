@@ -73,9 +73,13 @@ export function LandingNavbar({ isSignedIn, userName }: LandingNavbarProps) {
           {isSignedIn ? (
             <>
               {userName && (
-                <span className="hidden text-[13px] font-medium text-[#5B6275] md:inline">
+                <Link
+                  href="/profile"
+                  title="Open profile"
+                  className="hidden rounded-full border border-[#E3E6F0] bg-white px-3 py-1 text-[12px] font-medium text-[#0E152B] transition-colors duration-150 hover:border-[#625efd]/45 hover:text-[#625efd] md:inline-flex"
+                >
                   {userName}
-                </span>
+                </Link>
               )}
               <Link
                 href="/dashboard"
