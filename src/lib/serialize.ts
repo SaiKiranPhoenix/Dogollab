@@ -1,6 +1,7 @@
 import { getDocumentExcerpt } from "@/lib/format";
 import type {
   DocumentInviteRecord,
+  DocumentKind,
   DocumentLinkRecord,
   DocumentRecord,
   DocumentShareRecord,
@@ -41,6 +42,8 @@ interface RawShareLink {
 interface RawDocumentSummary {
   id: string;
   title: string;
+  docType?: DocumentKind;
+  pdfPageCount?: number | null;
   content?: string;
   excerpt?: string;
   pinned?: boolean;
@@ -92,6 +95,8 @@ export function serializeDocumentSummary(
   return {
     id: doc.id,
     title: doc.title,
+    ...(doc.docType !== undefined ? { docType: doc.docType } : {}),
+    ...(doc.pdfPageCount !== undefined ? { pdfPageCount: doc.pdfPageCount } : {}),
     version: doc.version,
     ownerId: doc.ownerId,
     owner: doc.owner,

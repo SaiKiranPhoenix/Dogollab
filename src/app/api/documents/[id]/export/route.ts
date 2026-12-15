@@ -6,8 +6,16 @@ import {
   sanitizeDownloadFilename,
 } from "@/lib/export";
 import { errorResponse } from "@/lib/http";
+import {
+  buildPdfFromHtml,
+  flattenAnnotationsOntoPdf,
+} from "@/lib/pdf-export";
 import { canExportDocument } from "@/lib/permissions";
-import { getDocumentForUser } from "@/services/document.service";
+import {
+  getDocumentForUser,
+  getDocumentPdfDataForUser,
+} from "@/services/document.service";
+import { loadPdfAnnotationsFromServer } from "@/services/realtime.service";
 
 export const dynamic = "force-dynamic";
 
@@ -22,8 +30,9 @@ export async function GET(
     }
 
     const { id } = await context.params;
+    const rawFormat = request.nextUrl.searchParams.get("format");
     const format =
-      request.nextUrl.searchParams.get("format") === "html" ? "html" : "md";
+      rawFormat === "html" ? "html" : rawFormat === "pdf" ? "pdf" : "md";
 
     const { document } = await getDocumentForUser(id, user.id);
     if (!canExportDocument(document, user.id)) {
@@ -31,6 +40,31 @@ export async function GET(
         { error: "Exporting is disabled for your collaborator permissions" },
         { status: 403 },
       );
+    }
+
+    if (format === "pdf") {
+      const pdfDoc = await getDocumentPdfDataForUser(id);
+      let pdfBytes: Uint8Array;
+
+      if (pdfDoc.docType === "PDF" && pdfDoc.pdfData) {
+        const annotations = await loadPdfAnnotationsFromServer(id);
+        pdfBytes = await flattenAnnotationsOntoPdf(
+          new Uint8Array(pdfDoc.pdfData),
+          annotations,
+        );
+      } else {
+        pdfBytes = await buildPdfFromHtml(document.title, document.content);
+      }
+
+      const filename = sanitizeDownloadFilename(document.title, "pdf");
+      return new NextResponse(Buffer.from(pdfBytes), {
+        status: 200,
+        headers: {
+          "Content-Type": "application/pdf",
+          "Content-Disposition": `attachment; filename="${filename}"`,
+          "Cache-Control": "private, no-store",
+        },
+      });
     }
 
     if (format === "html") {

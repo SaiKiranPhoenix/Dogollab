@@ -8,6 +8,10 @@ import {
   resolveDocumentCapabilities,
 } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
+import {
+  readPdfAnnotationsFromYDoc,
+  type PdfAnnotation,
+} from "@/lib/pdf-collaboration";
 import { realtimeBroker } from "@/lib/realtime-broker";
 import { sanitizeDocumentHtml } from "@/lib/sanitize";
 import { getDocumentPermissionsOrThrow } from "./document.service";
@@ -342,4 +346,41 @@ export async function fetchIncrementalUpdatesSince(
     actorId: row.actorId,
     updateBase64: uint8ArrayToBase64(row.update),
   }));
+}
+
+export async function loadPdfAnnotationsFromServer(
+  documentId: string,
+): Promise<PdfAnnotation[]> {
+  const docRecord = await prisma.document.findUnique({
+    where: { id: documentId },
+    select: {
+      yjsState: true,
+      yjsCompactedSeq: true,
+    },
+  });
+
+  if (!docRecord) {
+    return [];
+  }
+
+  const uncompacted = await prisma.documentCrdtUpdate.findMany({
+    where: {
+      documentId,
+      seq: { gt: docRecord.yjsCompactedSeq },
+    },
+    orderBy: { seq: "asc" },
+    select: { update: true },
+  });
+
+  const ydoc = new Y.Doc();
+  if (docRecord.yjsState) {
+    Y.applyUpdate(ydoc, docRecord.yjsState);
+  }
+  for (const row of uncompacted) {
+    Y.applyUpdate(ydoc, row.update);
+  }
+
+  const annotations = readPdfAnnotationsFromYDoc(ydoc);
+  ydoc.destroy();
+  return annotations;
 }

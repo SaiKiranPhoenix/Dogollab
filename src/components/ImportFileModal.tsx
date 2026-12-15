@@ -68,7 +68,7 @@ export function ImportFileModal({
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
     if (!selectedFile) {
-      setError("Please select a .txt, .md, or .docx file to import.");
+      setError("Please select a .txt, .md, .docx, or .pdf file to import.");
       return;
     }
 
@@ -124,7 +124,7 @@ export function ImportFileModal({
               Import File
             </h2>
             <p className="mt-1 text-sm text-[#5B6275]">
-              Supports .txt, .md, and .docx (max 2MB)
+              Supports .txt, .md, .docx (max 2MB) &amp; .pdf (max 10MB)
             </p>
           </div>
           <button
@@ -181,12 +181,12 @@ export function ImportFileModal({
                 : "Drop a file here, or click to browse"}
             </p>
             <p className="mt-1 text-xs text-[#5B6275]">
-              Supports .txt, .md, and .docx (max 2MB)
+              Supports .txt, .md, .docx (2MB), and .pdf (10MB)
             </p>
             <input
               ref={inputRef}
               type="file"
-              accept=".txt,.md,.docx"
+              accept=".txt,.md,.docx,.pdf"
               className="hidden"
               onChange={(event) => {
                 handleFilePicked(event.target.files?.[0] ?? null);

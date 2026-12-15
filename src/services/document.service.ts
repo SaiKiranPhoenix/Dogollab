@@ -1,7 +1,8 @@
-import { getDocumentExcerpt } from "@/lib/format";
 import { emitDomainEvent } from "@/lib/events";
 import { recordAnalyticsEvent } from "@/lib/analytics";
 import { isFeatureEnabled } from "@/lib/feature-flags";
+import { getDocumentExcerpt } from "@/lib/format";
+import { createBlankPdfBytes } from "@/lib/pdf-export";
 import { getDocumentTemplateById } from "@/lib/templates";
 import { AppError } from "@/lib/http";
 import {
@@ -45,6 +46,8 @@ export const shareLinkSelect = {
 export const documentSummarySelect = {
   id: true,
   title: true,
+  docType: true,
+  pdfPageCount: true,
   version: true,
   ownerId: true,
   createdAt: true,
@@ -134,6 +137,8 @@ export async function listDocumentsForUser(
       select: {
         id: true,
         title: true,
+        docType: true,
+        pdfPageCount: true,
         content: true,
         version: true,
         ownerId: true,
@@ -185,14 +190,54 @@ export async function listDocumentsForUser(
   return { owned, shared, nextCursor };
 }
 
+export async function getDocumentPdfDataForUser(documentId: string) {
+  const document = await prisma.document.findUnique({
+    where: { id: documentId },
+    select: {
+      id: true,
+      title: true,
+      docType: true,
+      pdfData: true,
+      pdfPageCount: true,
+      ownerId: true,
+      shares: {
+        select: {
+          userId: true,
+          role: true,
+          allowExport: true,
+          expiresAt: true,
+        },
+      },
+      shareLink: {
+        select: { access: true },
+      },
+    },
+  });
+
+  if (!document) {
+    throw new AppError("Document not found", 404);
+  }
+
+  return document;
+}
+
 export async function createDocumentForUser(
   ownerId: string,
-  input: { title?: string; content?: string; templateId?: string },
+  input: {
+    title?: string;
+    content?: string;
+    templateId?: string;
+    docType?: "DOCUMENT" | "PDF";
+  },
 ) {
   const template =
     input.templateId && isFeatureEnabled("templates")
       ? getDocumentTemplateById(input.templateId)
       : null;
+
+  const docType = input.docType === "PDF" ? "PDF" : "DOCUMENT";
+  const blankPdfBytes =
+    docType === "PDF" ? await createBlankPdfBytes() : undefined;
 
   const safeContent =
     input.content !== undefined
@@ -202,12 +247,24 @@ export async function createDocumentForUser(
         : "<p></p>";
 
   const resolvedTitle =
-    input.title ?? (template ? template.defaultTitle : "Untitled Document");
+    input.title ??
+    (template
+      ? template.defaultTitle
+      : docType === "PDF"
+        ? "Untitled PDF"
+        : "Untitled Document");
 
   const document = await prisma.document.create({
     data: {
       title: resolvedTitle,
+      docType,
       content: safeContent,
+      ...(blankPdfBytes
+        ? {
+            pdfData: new Uint8Array(blankPdfBytes),
+            pdfPageCount: 1,
+          }
+        : {}),
       ownerId,
       shareLink: {
         create: {

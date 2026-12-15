@@ -127,9 +127,16 @@ export function DashboardClient({
         onSelect: () => void handleCreateDocument(),
       },
       {
+        id: "new-blank-pdf",
+        label: "Create collaborative PDF canvas",
+        description: "Open a blank PDF page for live team markup & editing",
+        group: "Create",
+        onSelect: () => void handleCreateDocument(undefined, "PDF"),
+      },
+      {
         id: "open-import-modal",
-        label: "Import file (.txt, .md, .docx)",
-        description: "Convert an existing document into Dogollab",
+        label: "Import file (.txt, .md, .docx, .pdf)",
+        description: "Import a PDF or document into Dogollab",
         group: "Create",
         onSelect: () => setImportOpen(true),
       },
@@ -193,7 +200,10 @@ export function DashboardClient({
     }
   }
 
-  async function handleCreateDocument(template?: DocumentTemplate) {
+  async function handleCreateDocument(
+    template?: DocumentTemplate,
+    docType: "DOCUMENT" | "PDF" = "DOCUMENT",
+  ) {
     if (template) {
       setCreatingTemplateId(template.id);
     } else {
@@ -207,7 +217,9 @@ export function DashboardClient({
         body: JSON.stringify(
           template
             ? { templateId: template.id }
-            : { title: "Untitled Document" },
+            : docType === "PDF"
+              ? { title: "Untitled PDF", docType: "PDF" }
+              : { title: "Untitled Document" },
         ),
       });
 
@@ -299,6 +311,16 @@ export function DashboardClient({
             >
               <Plus className="h-3.5 w-3.5" />
               {creating ? "Creating..." : "New Document"}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => void handleCreateDocument(undefined, "PDF")}
+              disabled={creating}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50/70 px-3 py-2 text-[13px] font-medium text-rose-700 transition-colors duration-150 hover:bg-rose-100/70 disabled:opacity-50"
+            >
+              <FileText className="h-3.5 w-3.5" />
+              New PDF
             </button>
 
             <button
@@ -480,7 +502,7 @@ export function DashboardClient({
               <p className="mt-1 text-xs text-[#5B6275]">
                 {normalizedQuery
                   ? "Try clearing your search or create a new document."
-                  : "Create a blank document or import a .txt, .md, or .docx file."}
+                  : "Create a blank document, PDF canvas, or import a .txt, .md, .docx, or .pdf file."}
               </p>
               {!normalizedQuery && (
                 <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
@@ -610,6 +632,11 @@ export function DashboardClient({
                       <span className="rounded-full border border-[#625efd]/20 bg-[#625efd]/10 px-2 py-0.5 text-[11px] font-medium text-[#625efd]">
                         Owner
                       </span>
+                      {doc.docType === "PDF" && (
+                        <span className="rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-[10px] font-medium text-rose-700">
+                          PDF{doc.pdfPageCount ? ` · ${doc.pdfPageCount}p` : ""}
+                        </span>
+                      )}
                     </div>
                   </div>
                 </motion.div>
@@ -712,21 +739,28 @@ export function DashboardClient({
                       <span className="text-xs text-[#5B6275]">
                         {formatRelativeTime(doc.updatedAt)}
                       </span>
-                      <span
-                        className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${
-                          doc.role === "ADMIN"
-                            ? "border-[#625efd]/25 bg-[#625efd]/10 text-[#625efd]"
-                            : doc.role === "EDITOR"
-                              ? "border-sky-200 bg-sky-50 text-sky-700"
-                              : doc.role === "SUGGESTER"
-                                ? "border-emerald-200 bg-emerald-50 text-emerald-700"
-                                : doc.role === "COMMENTER"
-                                  ? "border-violet-200 bg-violet-50 text-violet-700"
-                                  : "border-amber-200 bg-amber-50 text-amber-700"
-                        }`}
-                      >
-                        {formatRoleLabel(doc.role)}
-                      </span>
+                      <div className="flex items-center gap-1.5">
+                        {doc.docType === "PDF" && (
+                          <span className="rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-[10px] font-medium text-rose-700">
+                            PDF{doc.pdfPageCount ? ` · ${doc.pdfPageCount}p` : ""}
+                          </span>
+                        )}
+                        <span
+                          className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${
+                            doc.role === "ADMIN"
+                              ? "border-[#625efd]/25 bg-[#625efd]/10 text-[#625efd]"
+                              : doc.role === "EDITOR"
+                                ? "border-sky-200 bg-sky-50 text-sky-700"
+                                : doc.role === "SUGGESTER"
+                                  ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                                  : doc.role === "COMMENTER"
+                                    ? "border-violet-200 bg-violet-50 text-violet-700"
+                                    : "border-amber-200 bg-amber-50 text-amber-700"
+                          }`}
+                        >
+                          {formatRoleLabel(doc.role)}
+                        </span>
+                      </div>
                     </div>
                   </div>
                 </motion.div>

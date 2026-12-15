@@ -33,6 +33,11 @@ enum CommentKind {
   SUGGESTION
 }
 
+enum DocumentType {
+  DOCUMENT
+  PDF
+}
+
 model User {
   id               String                 @id @default(cuid())
   name             String
@@ -53,7 +58,10 @@ model User {
 model Document {
   id              String               @id @default(cuid())
   title           String               @default("Untitled Document")
+  docType         DocumentType         @default(DOCUMENT)
   content         String               @default("")
+  pdfData         Bytes?
+  pdfPageCount    Int?
   version         Int                  @default(1)
   yjsState        Bytes?
   yjsCompactedSeq Int                  @default(0)

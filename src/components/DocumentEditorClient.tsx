@@ -11,6 +11,7 @@ import {
   Eye,
   FileCode,
   FileDown,
+  FileText,
   GitPullRequest,
   History,
   Link2,
@@ -66,6 +67,7 @@ import { CommandPalette, type CommandPaletteAction } from "./CommandPalette";
 import { CommentsSidebar } from "./CommentsSidebar";
 import { DocumentOutlinePanel } from "./DocumentOutlinePanel";
 import { NavbarAuth } from "./NavbarAuth";
+import { PdfCollaborativeEditor } from "./PdfCollaborativeEditor";
 import { ShareModal } from "./ShareModal";
 import { TiptapEditor } from "./TiptapEditor";
 import { useToast } from "./ToastProvider";
@@ -134,6 +136,8 @@ export function DocumentEditorClient({
   );
   const [outlineOpen, setOutlineOpen] = useState(false);
   const [focusMode, setFocusMode] = useState(false);
+  const [pdfViewMode, setPdfViewMode] = useState<"pdf" | "text">("pdf");
+  const [exportingPdf, setExportingPdf] = useState(false);
 
   const titleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const suggestionTimersRef = useRef<
@@ -596,7 +600,7 @@ export function DocumentEditorClient({
     };
   }, [exportMenuOpen]);
 
-  const handleExportPdf = () => {
+  const handlePrintPdf = () => {
     setExportMenuOpen(false);
     const previousTitle = window.document.title;
     window.document.title = title.trim() || "Untitled Document";
@@ -604,6 +608,46 @@ export function DocumentEditorClient({
     setTimeout(() => {
       window.document.title = previousTitle;
     }, 300);
+  };
+
+  const handleExportPdf = async () => {
+    setExportMenuOpen(false);
+    if (exportingPdf) {
+      return;
+    }
+    setExportingPdf(true);
+    try {
+      await providerRef.current?.flushNow();
+      const response = await fetch(`/api/documents/${documentId}/export?format=pdf`, {
+        cache: "no-store",
+      });
+      if (!response.ok) {
+        const errPayload = (await response.json().catch(() => ({}))) as {
+          error?: string;
+        };
+        toast.error(errPayload.error ?? "Failed to export PDF.");
+        return;
+      }
+
+      const blob = await response.blob();
+      const filename = sanitizeDownloadFilename(
+        title || "Untitled Document",
+        "pdf",
+      );
+      const url = URL.createObjectURL(blob);
+      const anchor = window.document.createElement("a");
+      anchor.href = url;
+      anchor.download = filename;
+      window.document.body.appendChild(anchor);
+      anchor.click();
+      window.document.body.removeChild(anchor);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      toast.success(`Exported ${filename}`);
+    } catch {
+      toast.error("Failed to download PDF file.");
+    } finally {
+      setExportingPdf(false);
+    }
   };
 
   const handleExportMarkdown = () => {
@@ -624,7 +668,7 @@ export function DocumentEditorClient({
       if (detail === "md") {
         handleExportMarkdown();
       } else if (detail === "pdf") {
-        handleExportPdf();
+        void handleExportPdf();
       }
     };
     window.addEventListener("dogollab:palette-export", onPaletteExport);
@@ -887,10 +931,16 @@ export function DocumentEditorClient({
                   </span>
                 )}
 
-                {canEdit && editorMode === "suggesting" && (
+                {canEdit && doc.docType !== "PDF" && editorMode === "suggesting" && (
                   <span className="hidden shrink-0 items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-700 sm:inline-flex">
                     <GitPullRequest className="h-3 w-3" />
                     Suggesting
+                  </span>
+                )}
+
+                {doc.docType === "PDF" && (
+                  <span className="hidden shrink-0 items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-2.5 py-0.5 text-xs font-medium text-rose-700 sm:inline-flex">
+                    PDF{doc.pdfPageCount ? ` · ${doc.pdfPageCount}p` : ""}
                   </span>
                 )}
               </div>
@@ -1077,14 +1127,30 @@ export function DocumentEditorClient({
                     <button
                       type="button"
                       role="menuitem"
-                      onClick={handleExportPdf}
+                      disabled={exportingPdf}
+                      onClick={() => void handleExportPdf()}
+                      className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-medium text-[#0E152B] transition-colors hover:bg-[#F7F8FC] hover:text-[#625efd] disabled:opacity-50"
+                    >
+                      <FileDown className="h-3.5 w-3.5 text-[#625efd]" />
+                      <div>
+                        <p>{exportingPdf ? "Building PDF..." : "Export as PDF"}</p>
+                        <p className="text-[10px] font-normal text-[#5B6275]">
+                          Download flattened .pdf file
+                        </p>
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={handlePrintPdf}
                       className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-medium text-[#0E152B] transition-colors hover:bg-[#F7F8FC] hover:text-[#625efd]"
                     >
-                      <Printer className="h-3.5 w-3.5 text-[#625efd]" />
+                      <Printer className="h-3.5 w-3.5 text-[#5B6275]" />
                       <div>
-                        <p>Export as PDF</p>
+                        <p>Print / Save Dialog</p>
                         <p className="text-[10px] font-normal text-[#5B6275]">
-                          Print or Save as PDF
+                          System print preview
                         </p>
                       </div>
                     </button>
@@ -1286,27 +1352,80 @@ export function DocumentEditorClient({
                     {doc.owner.name} &middot; {stats.words} words
                   </p>
                 </div>
-                <TiptapEditor
-                  provider={provider}
-                  canDirectEdit={canEdit}
-                  canSuggest={canSuggest}
-                  canComment={canComment}
-                  editorMode={editorMode}
-                onEditorModeChange={setEditorMode}
-                seedHtml={seedHtml}
-                onSeedCompleted={() => setSeedHtml(null)}
-                onStatsChange={setStats}
-                onHeadingsChange={setHeadings}
-                onRegisterHtmlGetter={(getter) => {
-                  provider.setHtmlGetter(getter);
-                }}
-                onEditorReady={(editorInstance) => {
-                  editorRef.current = editorInstance;
-                }}
-                onRequestComment={handleRequestComment}
-                onCommentMarkClicked={handleCommentMarkClicked}
-                onSuggestionTouched={handleSuggestionTouched}
-              />
+
+                {doc.docType === "PDF" && (
+                  <div className="no-print mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E3E6F0] bg-white px-3 py-2">
+                    <div
+                      role="tablist"
+                      aria-label="PDF workspace view"
+                      className="inline-flex items-center gap-1 rounded-lg bg-[#F7F8FC] p-1"
+                    >
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={pdfViewMode === "pdf"}
+                        onClick={() => setPdfViewMode("pdf")}
+                        className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-medium transition-colors ${
+                          pdfViewMode === "pdf"
+                            ? "bg-white text-[#625efd] shadow-2xs"
+                            : "text-[#5B6275] hover:text-[#0E152B]"
+                        }`}
+                      >
+                        <FileText className="h-3.5 w-3.5" />
+                        Collaborative PDF Canvas
+                      </button>
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={pdfViewMode === "text"}
+                        onClick={() => setPdfViewMode("text")}
+                        className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-medium transition-colors ${
+                          pdfViewMode === "text"
+                            ? "bg-white text-[#625efd] shadow-2xs"
+                            : "text-[#5B6275] hover:text-[#0E152B]"
+                        }`}
+                      >
+                        Extracted Text View
+                      </button>
+                    </div>
+                    <span className="text-[11px] text-[#5B6275]">
+                      Live CRDT annotations sync automatically &amp; flatten on PDF export
+                    </span>
+                  </div>
+                )}
+
+                {doc.docType === "PDF" && pdfViewMode === "pdf" ? (
+                  <PdfCollaborativeEditor
+                    documentId={doc.id}
+                    provider={provider}
+                    canWrite={canEdit || canSuggest}
+                    canExport={canExport}
+                    peers={uniqueActivePeers}
+                    onExportPdf={() => void handleExportPdf()}
+                  />
+                ) : (
+                  <TiptapEditor
+                    provider={provider}
+                    canDirectEdit={canEdit}
+                    canSuggest={canSuggest}
+                    canComment={canComment}
+                    editorMode={editorMode}
+                    onEditorModeChange={setEditorMode}
+                    seedHtml={seedHtml}
+                    onSeedCompleted={() => setSeedHtml(null)}
+                    onStatsChange={setStats}
+                    onHeadingsChange={setHeadings}
+                    onRegisterHtmlGetter={(getter) => {
+                      provider.setHtmlGetter(getter);
+                    }}
+                    onEditorReady={(editorInstance) => {
+                      editorRef.current = editorInstance;
+                    }}
+                    onRequestComment={handleRequestComment}
+                    onCommentMarkClicked={handleCommentMarkClicked}
+                    onSuggestionTouched={handleSuggestionTouched}
+                  />
+                )}
               </>
             ) : null}
           </div>

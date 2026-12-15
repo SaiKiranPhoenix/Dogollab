@@ -161,6 +161,12 @@ export class DogollabRealtimeProvider {
     return this.suggestionConfig;
   }
 
+  setPdfCursor(
+    cursor: { pageIndex: number; x: number; y: number } | null,
+  ): void {
+    this.awareness.setLocalStateField("pdfCursor", cursor);
+  }
+
   private setStatus(next: ConnectionStatus): void {
     if (this.status === next) {
       return;
@@ -179,6 +185,10 @@ export class DogollabRealtimeProvider {
       if (!userState?.userId || !userState?.name) {
         continue;
       }
+      const pdfCursorState = state?.pdfCursor as
+        | { pageIndex?: number; x?: number; y?: number }
+        | null
+        | undefined;
       peers.push({
         clientId,
         userId: userState.userId,
@@ -186,6 +196,18 @@ export class DogollabRealtimeProvider {
         email: userState.email ?? "",
         color: userState.color ?? getCollaboratorColor(userState.userId),
         isSelf: clientId === this.doc.clientID,
+        ...(pdfCursorState &&
+        typeof pdfCursorState.pageIndex === "number" &&
+        typeof pdfCursorState.x === "number" &&
+        typeof pdfCursorState.y === "number"
+          ? {
+              pdfCursor: {
+                pageIndex: pdfCursorState.pageIndex,
+                x: pdfCursorState.x,
+                y: pdfCursorState.y,
+              },
+            }
+          : {}),
       });
     }
     this.callbacks.onPeersChange?.(peers);
@@ -508,6 +530,14 @@ export class DogollabRealtimeProvider {
         awarenessBase64: encodeBytesToBase64(encoded),
       }),
     }).catch(() => undefined);
+  }
+
+  async flushNow(): Promise<void> {
+    if (this.flushTimer) {
+      clearTimeout(this.flushTimer);
+      this.flushTimer = null;
+    }
+    await this.flushUpdates();
   }
 
   async commitSeed(htmlSnapshot: string): Promise<void> {

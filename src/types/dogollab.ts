@@ -14,6 +14,8 @@ export type LinkAccess =
 
 export type DocumentAccessLevel = "OWNER" | ShareRole | "NONE";
 
+export type DocumentKind = "DOCUMENT" | "PDF";
+
 export interface DocumentCapabilities {
   accessLevel: DocumentAccessLevel;
   canRead: boolean;
@@ -73,6 +75,8 @@ export interface DocumentLinkRecord {
 export interface DocumentSummaryRecord {
   id: string;
   title: string;
+  docType?: DocumentKind;
+  pdfPageCount?: number | null;
   version: number;
   ownerId: string;
   owner: UserSummary;
@@ -100,6 +104,7 @@ export interface RealtimePeer {
   email: string;
   color: string;
   isSelf?: boolean;
+  pdfCursor?: { pageIndex: number; x: number; y: number } | null;
 }
 
 export interface EmailDeliveryResult {
