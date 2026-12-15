@@ -498,6 +498,7 @@ export function DocumentEditorClient({
         <ShareModal
           open={shareOpen}
           documentId={doc.id}
+          documentTitle={title || doc.title}
           owner={doc.owner}
           shares={doc.shares}
           invites={doc.invites ?? []}

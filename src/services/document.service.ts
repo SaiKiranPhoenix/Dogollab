@@ -62,6 +62,7 @@ export const documentDetailSelect = {
 
 const permissionSelect = {
   id: true,
+  title: true,
   ownerId: true,
   shares: {
     select: { id: true, userId: true, role: true },
