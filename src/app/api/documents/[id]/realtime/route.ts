@@ -1,7 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/current-user";
 import { errorResponse, zodErrorResponse } from "@/lib/http";
-import { canReadDocument, getUserDocumentAccess } from "@/lib/permissions";
+import {
+  canReadDocument,
+  resolveDocumentCapabilities,
+} from "@/lib/permissions";
 import { enforceRateLimit, realtimeSyncRateLimiter } from "@/lib/rate-limit";
 import {
   realtimeBroker,
@@ -75,12 +78,16 @@ export async function GET(
             if (event.type === "permissions-changed") {
               void getDocumentPermissionsOrThrow(id)
                 .then((docPerms) => {
-                  const accessLevel = getUserDocumentAccess(docPerms, user.id);
+                  const capabilities = resolveDocumentCapabilities(
+                    docPerms,
+                    user.id,
+                  );
                   send("permissions", {
-                    accessLevel,
+                    accessLevel: capabilities.accessLevel,
+                    capabilities,
                     linkAccess: docPerms.shareLink?.access ?? "RESTRICTED",
                   });
-                  if (accessLevel === "NONE") {
+                  if (!capabilities.canRead) {
                     cleanup();
                   }
                 })

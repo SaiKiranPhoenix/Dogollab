@@ -6,19 +6,44 @@ import {
   ArrowLeft,
   Check,
   CheckCircle2,
+  ChevronDown,
+  Download,
   Eye,
+  FileCode,
+  FileDown,
+  FileText,
   GitPullRequest,
+  History,
   Link2,
+  ListTree,
   Loader2,
+  Maximize2,
   MessageSquareText,
+  Minimize2,
+  Printer,
   RefreshCw,
   Share2,
   WifiOff,
 } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { trackEngagementEvent } from "@/lib/analytics-client";
+import {
+  buildStandaloneHtml,
+  htmlToMarkdown,
+  sanitizeDownloadFilename,
+  triggerFileDownload,
+} from "@/lib/export";
+import { getFeatureFlags } from "@/lib/feature-flags";
 import { countTextStats, getInitials, htmlToPlainText } from "@/lib/format";
+import {
+  extractHeadingsFromHtml,
+  formatReadingTime,
+  type DocumentHeading,
+} from "@/lib/outline";
+import { formatRoleLabel, resolveDocumentCapabilities } from "@/lib/permissions";
 import { DogollabRealtimeProvider } from "@/lib/realtime-client";
 import {
   applySuggestionDecision,
@@ -29,6 +54,7 @@ import type {
   CommentStatus,
   ConnectionStatus,
   DocumentAccessLevel,
+  DocumentCapabilities,
   DocumentCommentRecord,
   DocumentRecord,
   EditorMode,
@@ -36,11 +62,16 @@ import type {
   SuggestionResolution,
   UserSummary,
 } from "@/types/dogollab";
+import { ActivityInboxButton } from "./ActivityInboxButton";
+import { CommandPalette, type CommandPaletteAction } from "./CommandPalette";
 import { CommentsSidebar } from "./CommentsSidebar";
+import { DocumentOutlinePanel } from "./DocumentOutlinePanel";
 import { NavbarAuth } from "./NavbarAuth";
+import { PdfCollaborativeEditor } from "./PdfCollaborativeEditor";
 import { ShareModal } from "./ShareModal";
 import { TiptapEditor } from "./TiptapEditor";
 import { useToast } from "./ToastProvider";
+import { VersionHistoryModal } from "./VersionHistoryModal";
 
 interface DocumentEditorClientProps {
   documentId: string;
@@ -48,6 +79,7 @@ interface DocumentEditorClientProps {
   initialDocument: DocumentRecord | null;
   initialComments: DocumentCommentRecord[];
   initialAccessLevel: DocumentAccessLevel;
+  initialCapabilities: DocumentCapabilities;
   initialError: { status: number; message: string } | null;
 }
 
@@ -57,8 +89,10 @@ export function DocumentEditorClient({
   initialDocument,
   initialComments,
   initialAccessLevel,
+  initialCapabilities,
   initialError,
 }: DocumentEditorClientProps) {
+  const router = useRouter();
   const toast = useToast();
 
   const [doc, setDoc] = useState<DocumentRecord | null>(initialDocument);
@@ -66,6 +100,8 @@ export function DocumentEditorClient({
     useState<DocumentCommentRecord[]>(initialComments);
   const [accessLevel, setAccessLevel] =
     useState<DocumentAccessLevel>(initialAccessLevel);
+  const [capabilities, setCapabilities] =
+    useState<DocumentCapabilities>(initialCapabilities);
   const [title, setTitle] = useState(initialDocument?.title ?? "");
   const [stats, setStats] = useState(() =>
     countTextStats(htmlToPlainText(initialDocument?.content ?? "")),
@@ -83,6 +119,8 @@ export function DocumentEditorClient({
   const [seedHtml, setSeedHtml] = useState<string | null>(null);
   const [sessionEpoch, setSessionEpoch] = useState(0);
   const [shareOpen, setShareOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [retryingSync, setRetryingSync] = useState(false);
 
@@ -92,6 +130,14 @@ export function DocumentEditorClient({
   );
   const [selectedQuote, setSelectedQuote] = useState("");
   const [activeCommentId, setActiveCommentId] = useState<string | null>(null);
+  const featureFlags = useMemo(() => getFeatureFlags(), []);
+  const [headings, setHeadings] = useState<DocumentHeading[]>(() =>
+    extractHeadingsFromHtml(initialDocument?.content ?? ""),
+  );
+  const [outlineOpen, setOutlineOpen] = useState(false);
+  const [focusMode, setFocusMode] = useState(false);
+  const [pdfViewMode, setPdfViewMode] = useState<"pdf" | "text">("pdf");
+  const [exportingPdf, setExportingPdf] = useState(false);
 
   const titleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const suggestionTimersRef = useRef<
@@ -100,9 +146,14 @@ export function DocumentEditorClient({
   const providerRef = useRef<DogollabRealtimeProvider | null>(null);
   const editorRef = useRef<Editor | null>(null);
 
-  const canEdit = accessLevel === "OWNER" || accessLevel === "EDITOR";
-  const initialCanEdit =
-    initialAccessLevel === "OWNER" || initialAccessLevel === "EDITOR";
+  const canEdit = capabilities.canEdit;
+  const canSuggest = capabilities.canSuggest;
+  const canComment = capabilities.canComment;
+  const canExport = capabilities.canExport;
+  const canManageShares = capabilities.canManageShares;
+  const canWriteCrdt = canEdit || canSuggest;
+  const initialCanWriteCrdt =
+    initialCapabilities.canEdit || initialCapabilities.canSuggest;
   const docId = doc?.id ?? null;
   const hasLoadError = loadError !== null;
 
@@ -117,9 +168,13 @@ export function DocumentEditorClient({
       const data = (await docRes.json()) as {
         document: DocumentRecord;
         accessLevel: DocumentAccessLevel;
+        capabilities?: DocumentCapabilities;
       };
       setDoc(data.document);
       setAccessLevel(data.accessLevel);
+      if (data.capabilities) {
+        setCapabilities(data.capabilities);
+      }
     } catch {
       // Transient metadata refresh error ignored
     }
@@ -150,7 +205,7 @@ export function DocumentEditorClient({
     return new DogollabRealtimeProvider({
       documentId: docId,
       user: activeUser,
-      canEdit: initialCanEdit,
+      canEdit: initialCanWriteCrdt,
       callbacks: {
         onStatusChange: (status) => {
           setConnectionStatus(status);
@@ -164,8 +219,15 @@ export function DocumentEditorClient({
         onRemoteTitle: (nextTitle) => {
           setTitle(nextTitle);
         },
-        onPermissionsChanged: (nextAccess) => {
+        onPermissionsChanged: (nextAccess, _nextLink, nextCapabilities) => {
           setAccessLevel(nextAccess);
+          if (nextCapabilities) {
+            setCapabilities(nextCapabilities);
+          } else if (nextAccess === "NONE") {
+            setCapabilities(
+              resolveDocumentCapabilities({ ownerId: "", shares: [] }, null),
+            );
+          }
           if (nextAccess === "NONE") {
             setLoadError({
               status: 403,
@@ -179,6 +241,11 @@ export function DocumentEditorClient({
         onCommentsChanged: () => {
           void refreshComments();
         },
+        onDocumentRestored: (payload) => {
+          setTitle(payload.title);
+          setSessionEpoch((prev) => prev + 1);
+          toast.info(`Document restored to v${payload.versionNumber}`);
+        },
         onResyncRequired: () => {
           setSessionEpoch((prev) => prev + 1);
         },
@@ -189,7 +256,7 @@ export function DocumentEditorClient({
     hasLoadError,
     sessionEpoch,
     activeUser,
-    initialCanEdit,
+    initialCanWriteCrdt,
     refreshDocumentMetadata,
     refreshComments,
     toast,
@@ -207,8 +274,8 @@ export function DocumentEditorClient({
   }, [provider]);
 
   useEffect(() => {
-    providerRef.current?.setCanEdit(canEdit);
-  }, [canEdit]);
+    providerRef.current?.setCanEdit(canWriteCrdt);
+  }, [canWriteCrdt]);
 
   useEffect(() => {
     const timers = suggestionTimersRef.current;
@@ -247,6 +314,7 @@ export function DocumentEditorClient({
       const data = (await docRes.json()) as {
         document: DocumentRecord;
         accessLevel: DocumentAccessLevel;
+        capabilities?: DocumentCapabilities;
       };
       if (commentsRes.ok) {
         const cData = (await commentsRes.json()) as {
@@ -257,6 +325,9 @@ export function DocumentEditorClient({
 
       setDoc(data.document);
       setAccessLevel(data.accessLevel);
+      if (data.capabilities) {
+        setCapabilities(data.capabilities);
+      }
       setTitle(data.document.title);
       setLoadError(null);
       setSessionEpoch((prev) => prev + 1);
@@ -509,10 +580,268 @@ export function DocumentEditorClient({
     );
   }
 
+  useEffect(() => {
+    if (!exportMenuOpen) {
+      return;
+    }
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setExportMenuOpen(false);
+      }
+    }
+    function onWindowClick() {
+      setExportMenuOpen(false);
+    }
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("click", onWindowClick);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("click", onWindowClick);
+    };
+  }, [exportMenuOpen]);
+
+  const handlePrintPdf = () => {
+    setExportMenuOpen(false);
+    const previousTitle = window.document.title;
+    window.document.title = title.trim() || "Untitled Document";
+    window.print();
+    setTimeout(() => {
+      window.document.title = previousTitle;
+    }, 300);
+  };
+
+  const handleExportPdf = async () => {
+    setExportMenuOpen(false);
+    if (exportingPdf) {
+      return;
+    }
+    setExportingPdf(true);
+    try {
+      await providerRef.current?.flushNow();
+      const response = await fetch(`/api/documents/${documentId}/export?format=pdf`, {
+        cache: "no-store",
+      });
+      if (!response.ok) {
+        const errPayload = (await response.json().catch(() => ({}))) as {
+          error?: string;
+        };
+        toast.error(errPayload.error ?? "Failed to export PDF.");
+        return;
+      }
+
+      const blob = await response.blob();
+      const filename = sanitizeDownloadFilename(
+        title || "Untitled Document",
+        "pdf",
+      );
+      const url = URL.createObjectURL(blob);
+      const anchor = window.document.createElement("a");
+      anchor.href = url;
+      anchor.download = filename;
+      window.document.body.appendChild(anchor);
+      anchor.click();
+      window.document.body.removeChild(anchor);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      toast.success(`Exported ${filename}`);
+    } catch {
+      toast.error("Failed to download PDF file.");
+    } finally {
+      setExportingPdf(false);
+    }
+  };
+
+  const handleExportMarkdown = () => {
+    setExportMenuOpen(false);
+    const liveHtml = editorRef.current?.getHTML() ?? doc?.content ?? "<p></p>";
+    const md = htmlToMarkdown(title || "Untitled Document", liveHtml);
+    const filename = sanitizeDownloadFilename(
+      title || "Untitled Document",
+      "md",
+    );
+    triggerFileDownload(filename, md, "text/markdown;charset=utf-8");
+    toast.success(`Exported ${filename}`);
+  };
+
+  useEffect(() => {
+    const onPaletteExport = (event: Event) => {
+      const detail = (event as CustomEvent<"md" | "pdf">).detail;
+      if (detail === "md") {
+        handleExportMarkdown();
+      } else if (detail === "pdf") {
+        void handleExportPdf();
+      }
+    };
+    window.addEventListener("dogollab:palette-export", onPaletteExport);
+    return () =>
+      window.removeEventListener("dogollab:palette-export", onPaletteExport);
+  });
+
+  const handleExportHtml = () => {
+    setExportMenuOpen(false);
+    const liveHtml = editorRef.current?.getHTML() ?? doc?.content ?? "<p></p>";
+    const htmlDoc = buildStandaloneHtml(
+      title || "Untitled Document",
+      liveHtml,
+    );
+    const filename = sanitizeDownloadFilename(
+      title || "Untitled Document",
+      "html",
+    );
+    triggerFileDownload(filename, htmlDoc, "text/html;charset=utf-8");
+    toast.success(`Exported ${filename}`);
+  };
+
+  const handleToggleFocusMode = useCallback(() => {
+    setFocusMode((prev) => {
+      const next = !prev;
+      trackEngagementEvent({
+        event: "focus_mode_toggled",
+        feature: "outlineAndFocus",
+        documentId,
+        metadata: { enabled: next },
+      });
+      return next;
+    });
+  }, [documentId]);
+
+  const handleJumpToHeading = useCallback(
+    (heading: DocumentHeading) => {
+      const editor = editorRef.current;
+      if (editor && heading.pos !== undefined) {
+        const dom = editor.view.nodeDOM(heading.pos);
+        if (dom instanceof HTMLElement) {
+          dom.scrollIntoView({ behavior: "smooth", block: "center" });
+        }
+        if (editor.isEditable) {
+          editor.chain().focus().setTextSelection(heading.pos + 1).run();
+        }
+      }
+      trackEngagementEvent({
+        event: "outline_jumped",
+        feature: "outlineAndFocus",
+        documentId,
+        metadata: { headingLevel: heading.level },
+      });
+    },
+    [documentId],
+  );
+
+  useEffect(() => {
+    if (!focusMode) {
+      return;
+    }
+    function handleEscape(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setFocusMode(false);
+      }
+    }
+    window.addEventListener("keydown", handleEscape);
+    return () => window.removeEventListener("keydown", handleEscape);
+  }, [focusMode]);
+
   const openThreadCount = useMemo(
     () => comments.filter((c) => c.status === "OPEN").length,
     [comments],
   );
+
+  const buildEditorPaletteActions = (): CommandPaletteAction[] => {
+    const actions: CommandPaletteAction[] = [
+      {
+        id: "back-dashboard",
+        label: "Back to Workspace Dashboard",
+        description: "Return to your document list",
+        group: "Navigate",
+        onSelect: () => router.push("/dashboard"),
+      },
+    ];
+
+    if (!doc || loadError) {
+      return actions;
+    }
+
+    if (featureFlags.outlineAndFocus) {
+      actions.push(
+        {
+          id: "toggle-outline",
+          label: outlineOpen ? "Hide Document Outline" : "Show Document Outline",
+          description: "Jump across headings in this document",
+          onSelect: () => setOutlineOpen((prev) => !prev),
+        },
+        {
+          id: "toggle-focus-mode",
+          label: focusMode ? "Exit Focus Mode" : "Enter Focus Mode",
+          description: "Minimize chrome for calm deep writing",
+          shortcut: "Esc",
+          onSelect: () => handleToggleFocusMode(),
+        },
+      );
+    }
+
+    actions.push(
+      {
+        id: "toggle-comments",
+        label: commentsOpen ? "Hide Comments Sidebar" : "Show Comments Sidebar",
+        description: `${openThreadCount} open thread${openThreadCount === 1 ? "" : "s"}`,
+        onSelect: () => setCommentsOpen((prev) => !prev),
+      },
+      {
+        id: "open-history",
+        label: "Open Version History",
+        description: "Review snapshots or restore an earlier revision",
+        onSelect: () => setHistoryOpen(true),
+      },
+    );
+
+    if (canEdit) {
+      actions.push({
+        id: "switch-editor-mode",
+        label:
+          editorMode === "editing"
+            ? "Switch to Suggesting Mode"
+            : "Switch to Editing Mode",
+        description: "Toggle direct editing vs. reviewable suggestions",
+        onSelect: () =>
+          setEditorMode((prev) =>
+            prev === "editing" ? "suggesting" : "editing",
+          ),
+      });
+    }
+
+    if (canExport) {
+      actions.push(
+        {
+          id: "export-markdown",
+          label: "Export as Markdown (.md)",
+          onSelect: () => {
+            window.dispatchEvent(
+              new CustomEvent("dogollab:palette-export", { detail: "md" }),
+            );
+          },
+        },
+        {
+          id: "export-pdf",
+          label: "Export / Print as PDF",
+          onSelect: () => {
+            window.dispatchEvent(
+              new CustomEvent("dogollab:palette-export", { detail: "pdf" }),
+            );
+          },
+        },
+      );
+    }
+
+    if (canManageShares) {
+      actions.push({
+        id: "open-share",
+        label: "Share & Manage Permissions",
+        onSelect: () => setShareOpen(true),
+      });
+    }
+
+    return actions;
+  };
+
+  const editorPaletteActions = buildEditorPaletteActions();
 
   // Deduplicate live peers by userId so multi-tab same-user still reads cleanly
   const uniqueActivePeers = useMemo(() => {
@@ -528,7 +857,24 @@ export function DocumentEditorClient({
 
   return (
     <div className="flex min-h-screen flex-col bg-[#F7F8FC] text-[#0E152B]">
-      <header className="sticky top-0 z-30 border-b border-[#E3E6F0] bg-white/95 backdrop-blur-xs">
+      {focusMode && (
+        <div className="no-print fixed right-4 top-4 z-40 flex items-center gap-2 rounded-full border border-[#E3E6F0] bg-white/95 px-3 py-1.5 text-xs font-medium text-[#0E152B] shadow-md backdrop-blur-xs">
+          <span className="h-2 w-2 rounded-full bg-[#625efd]" aria-hidden="true" />
+          <span>Focus Mode</span>
+          <span className="text-[#5B6275]">{formatReadingTime(stats.words)}</span>
+          <button
+            type="button"
+            onClick={handleToggleFocusMode}
+            className="inline-flex items-center gap-1 rounded-full bg-[#F7F8FC] px-2 py-0.5 text-[11px] font-medium text-[#5B6275] transition-colors hover:bg-[#625efd]/10 hover:text-[#625efd]"
+          >
+            <Minimize2 className="h-3 w-3" />
+            Exit (Esc)
+          </button>
+        </div>
+      )}
+
+      {!focusMode && (
+      <header className="no-print sticky top-0 z-30 border-b border-[#E3E6F0] bg-white/95 backdrop-blur-xs">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
           <div className="flex min-w-0 flex-1 items-center gap-2.5">
             <Link
@@ -565,17 +911,36 @@ export function DocumentEditorClient({
                   </h1>
                 )}
 
-                {accessLevel === "VIEWER" && (
-                  <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-700">
-                    <Eye className="h-3 w-3" />
-                    View only
+                {(accessLevel === "VIEWER" ||
+                  accessLevel === "COMMENTER" ||
+                  accessLevel === "SUGGESTER" ||
+                  accessLevel === "ADMIN") && (
+                  <span
+                    className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-medium ${
+                      accessLevel === "ADMIN"
+                        ? "border-[#625efd]/25 bg-[#625efd]/10 text-[#625efd]"
+                        : accessLevel === "SUGGESTER"
+                          ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                          : accessLevel === "COMMENTER"
+                            ? "border-violet-200 bg-violet-50 text-violet-700"
+                            : "border-amber-200 bg-amber-50 text-amber-700"
+                    }`}
+                  >
+                    {accessLevel === "VIEWER" && <Eye className="h-3 w-3" />}
+                    {formatRoleLabel(accessLevel)}
                   </span>
                 )}
 
-                {canEdit && editorMode === "suggesting" && (
+                {canEdit && doc.docType !== "PDF" && editorMode === "suggesting" && (
                   <span className="hidden shrink-0 items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-700 sm:inline-flex">
                     <GitPullRequest className="h-3 w-3" />
                     Suggesting
+                  </span>
+                )}
+
+                {doc.docType === "PDF" && (
+                  <span className="hidden shrink-0 items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-2.5 py-0.5 text-xs font-medium text-rose-700 sm:inline-flex">
+                    PDF{doc.pdfPageCount ? ` · ${doc.pdfPageCount}p` : ""}
                   </span>
                 )}
               </div>
@@ -587,6 +952,13 @@ export function DocumentEditorClient({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {featureFlags.commandMenu && (
+              <CommandPalette
+                actions={editorPaletteActions}
+                triggerLabel="Commands"
+              />
+            )}
+
             {doc && !loadError && (
               <div className="flex items-center gap-1.5">
                 <div
@@ -684,6 +1056,139 @@ export function DocumentEditorClient({
               </div>
             )}
 
+            {doc && !loadError && featureFlags.outlineAndFocus && (
+              <button
+                type="button"
+                onClick={() => setOutlineOpen((prev) => !prev)}
+                aria-pressed={outlineOpen}
+                title="Toggle document outline"
+                className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[13px] font-medium transition-colors duration-150 ${
+                  outlineOpen
+                    ? "border-[#625efd]/35 bg-[#625efd]/10 text-[#625efd]"
+                    : "border-[#E3E6F0] bg-white text-[#0E152B] hover:border-[#625efd]/40 hover:text-[#625efd]"
+                }`}
+              >
+                <ListTree className="h-3.5 w-3.5" />
+                <span className="hidden lg:inline">Outline</span>
+                {headings.length > 0 && (
+                  <span className="rounded-full bg-[#F7F8FC] px-1.5 py-0.2 text-[10px] font-semibold text-[#5B6275]">
+                    {headings.length}
+                  </span>
+                )}
+              </button>
+            )}
+
+            {doc && !loadError && featureFlags.outlineAndFocus && (
+              <button
+                type="button"
+                onClick={handleToggleFocusMode}
+                title="Enter distraction-free focus mode"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#E3E6F0] bg-white px-2.5 py-1.5 text-[13px] font-medium text-[#0E152B] transition-colors duration-150 hover:border-[#625efd]/40 hover:text-[#625efd]"
+              >
+                <Maximize2 className="h-3.5 w-3.5 text-[#5B6275]" />
+                <span className="hidden xl:inline">Focus</span>
+              </button>
+            )}
+
+            {doc && !loadError && (
+              <button
+                type="button"
+                onClick={() => setHistoryOpen(true)}
+                title="Version history"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#E3E6F0] bg-white px-2.5 py-1.5 text-[13px] font-medium text-[#0E152B] transition-colors duration-150 hover:border-[#625efd]/40 hover:text-[#625efd]"
+              >
+                <History className="h-3.5 w-3.5 text-[#5B6275]" />
+                <span className="hidden md:inline">History</span>
+              </button>
+            )}
+
+            {doc && !loadError && canExport && (
+              <div
+                className="relative"
+                onClick={(event) => event.stopPropagation()}
+              >
+                <button
+                  type="button"
+                  aria-haspopup="menu"
+                  aria-expanded={exportMenuOpen}
+                  onClick={() => setExportMenuOpen((prev) => !prev)}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#E3E6F0] bg-white px-2.5 py-1.5 text-[13px] font-medium text-[#0E152B] transition-colors duration-150 hover:border-[#625efd]/40 hover:text-[#625efd]"
+                >
+                  <Download className="h-3.5 w-3.5 text-[#5B6275]" />
+                  <span className="hidden md:inline">Export</span>
+                  <ChevronDown className="h-3 w-3 text-[#5B6275]" />
+                </button>
+
+                {exportMenuOpen && (
+                  <div
+                    role="menu"
+                    className="animate-modal-in absolute right-0 z-40 mt-1.5 w-52 overflow-hidden rounded-xl border border-[#E3E6F0] bg-white p-1.5 shadow-lg"
+                  >
+                    <button
+                      type="button"
+                      role="menuitem"
+                      disabled={exportingPdf}
+                      onClick={() => void handleExportPdf()}
+                      className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-medium text-[#0E152B] transition-colors hover:bg-[#F7F8FC] hover:text-[#625efd] disabled:opacity-50"
+                    >
+                      <FileDown className="h-3.5 w-3.5 text-[#625efd]" />
+                      <div>
+                        <p>{exportingPdf ? "Building PDF..." : "Export as PDF"}</p>
+                        <p className="text-[10px] font-normal text-[#5B6275]">
+                          Download flattened .pdf file
+                        </p>
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={handlePrintPdf}
+                      className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-medium text-[#0E152B] transition-colors hover:bg-[#F7F8FC] hover:text-[#625efd]"
+                    >
+                      <Printer className="h-3.5 w-3.5 text-[#5B6275]" />
+                      <div>
+                        <p>Print / Save Dialog</p>
+                        <p className="text-[10px] font-normal text-[#5B6275]">
+                          System print preview
+                        </p>
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={handleExportMarkdown}
+                      className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-medium text-[#0E152B] transition-colors hover:bg-[#F7F8FC] hover:text-[#625efd]"
+                    >
+                      <FileDown className="h-3.5 w-3.5 text-sky-600" />
+                      <div>
+                        <p>Export as Markdown</p>
+                        <p className="text-[10px] font-normal text-[#5B6275]">
+                          Download .md file
+                        </p>
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={handleExportHtml}
+                      className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-medium text-[#0E152B] transition-colors hover:bg-[#F7F8FC] hover:text-[#625efd]"
+                    >
+                      <FileCode className="h-3.5 w-3.5 text-emerald-600" />
+                      <div>
+                        <p>Export as HTML</p>
+                        <p className="text-[10px] font-normal text-[#5B6275]">
+                          Standalone web document
+                        </p>
+                      </div>
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+
             {doc && !loadError && (
               <button
                 type="button"
@@ -705,7 +1210,7 @@ export function DocumentEditorClient({
               </button>
             )}
 
-            {doc && !loadError && accessLevel !== "OWNER" && (
+            {doc && !loadError && !canManageShares && (
               <button
                 type="button"
                 onClick={() => void handleCopyQuickLink()}
@@ -720,7 +1225,7 @@ export function DocumentEditorClient({
               </button>
             )}
 
-            {doc && !loadError && accessLevel === "OWNER" && (
+            {doc && !loadError && canManageShares && (
               <button
                 type="button"
                 onClick={() => setShareOpen(true)}
@@ -731,18 +1236,29 @@ export function DocumentEditorClient({
               </button>
             )}
 
+            {featureFlags.activityInbox && <ActivityInboxButton />}
+
             <NavbarAuth activeUser={activeUser} />
           </div>
         </div>
       </header>
+      )}
 
       <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-8 sm:px-6">
         <div className="flex flex-col items-start justify-center gap-6 lg:flex-row">
+          {doc && !loading && !loadError && !focusMode && featureFlags.outlineAndFocus && (
+            <DocumentOutlinePanel
+              open={outlineOpen}
+              headings={headings}
+              onClose={() => setOutlineOpen(false)}
+              onJumpToHeading={handleJumpToHeading}
+            />
+          )}
           <div className="w-full max-w-3xl min-w-0 flex-1">
             {connectionStatus === "error" && !loadError && (
               <div
                 role="alert"
-                className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-xs text-red-900"
+                className="no-print mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-xs text-red-900"
               >
                 <div className="flex items-center gap-2">
                   <AlertCircle className="h-4 w-4 shrink-0 text-red-600" />
@@ -777,7 +1293,7 @@ export function DocumentEditorClient({
             {connectionStatus === "offline" && !loadError && (
               <div
                 role="status"
-                className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs text-amber-900"
+                className="no-print mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs text-amber-900"
               >
                 <div className="flex items-center gap-2">
                   <WifiOff className="h-4 w-4 shrink-0 text-amber-600" />
@@ -827,32 +1343,99 @@ export function DocumentEditorClient({
                 </Link>
               </div>
             ) : doc && provider ? (
-              <TiptapEditor
-                provider={provider}
-                editable={canEdit}
-                editorMode={editorMode}
-                onEditorModeChange={setEditorMode}
-                seedHtml={seedHtml}
-                onSeedCompleted={() => setSeedHtml(null)}
-                onStatsChange={setStats}
-                onRegisterHtmlGetter={(getter) => {
-                  provider.setHtmlGetter(getter);
-                }}
-                onEditorReady={(editorInstance) => {
-                  editorRef.current = editorInstance;
-                }}
-                onRequestComment={handleRequestComment}
-                onCommentMarkClicked={handleCommentMarkClicked}
-                onSuggestionTouched={handleSuggestionTouched}
-              />
+              <>
+                <div className="dogollab-print-only mb-6 border-b border-[#E3E6F0] pb-4">
+                  <h1 className="font-serif text-4xl tracking-tight text-[#0E152B]">
+                    {title || "Untitled Document"}
+                  </h1>
+                  <p className="mt-1 text-xs text-[#5B6275]">
+                    {doc.owner.name} &middot; {stats.words} words
+                  </p>
+                </div>
+
+                {doc.docType === "PDF" && (
+                  <div className="no-print mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E3E6F0] bg-white px-3 py-2">
+                    <div
+                      role="tablist"
+                      aria-label="PDF workspace view"
+                      className="inline-flex items-center gap-1 rounded-lg bg-[#F7F8FC] p-1"
+                    >
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={pdfViewMode === "pdf"}
+                        onClick={() => setPdfViewMode("pdf")}
+                        className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-medium transition-colors ${
+                          pdfViewMode === "pdf"
+                            ? "bg-white text-[#625efd] shadow-2xs"
+                            : "text-[#5B6275] hover:text-[#0E152B]"
+                        }`}
+                      >
+                        <FileText className="h-3.5 w-3.5" />
+                        Collaborative PDF Canvas
+                      </button>
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={pdfViewMode === "text"}
+                        onClick={() => setPdfViewMode("text")}
+                        className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-medium transition-colors ${
+                          pdfViewMode === "text"
+                            ? "bg-white text-[#625efd] shadow-2xs"
+                            : "text-[#5B6275] hover:text-[#0E152B]"
+                        }`}
+                      >
+                        Extracted Text View
+                      </button>
+                    </div>
+                    <span className="text-[11px] text-[#5B6275]">
+                      Live CRDT annotations sync automatically &amp; flatten on PDF export
+                    </span>
+                  </div>
+                )}
+
+                {doc.docType === "PDF" && pdfViewMode === "pdf" ? (
+                  <PdfCollaborativeEditor
+                    documentId={doc.id}
+                    provider={provider}
+                    canWrite={canEdit || canSuggest}
+                    canExport={canExport}
+                    peers={uniqueActivePeers}
+                    onExportPdf={() => void handleExportPdf()}
+                  />
+                ) : (
+                  <TiptapEditor
+                    provider={provider}
+                    canDirectEdit={canEdit}
+                    canSuggest={canSuggest}
+                    canComment={canComment}
+                    editorMode={editorMode}
+                    onEditorModeChange={setEditorMode}
+                    seedHtml={seedHtml}
+                    onSeedCompleted={() => setSeedHtml(null)}
+                    onStatsChange={setStats}
+                    onHeadingsChange={setHeadings}
+                    onRegisterHtmlGetter={(getter) => {
+                      provider.setHtmlGetter(getter);
+                    }}
+                    onEditorReady={(editorInstance) => {
+                      editorRef.current = editorInstance;
+                    }}
+                    onRequestComment={handleRequestComment}
+                    onCommentMarkClicked={handleCommentMarkClicked}
+                    onSuggestionTouched={handleSuggestionTouched}
+                  />
+                )}
+              </>
             ) : null}
           </div>
 
-          {doc && !loading && !loadError && (
+          {doc && !loading && !loadError && !focusMode && (
             <CommentsSidebar
               open={commentsOpen}
               comments={comments}
               activeUser={activeUser}
+              canComment={canComment}
               canEdit={canEdit}
               selectedQuote={selectedQuote}
               activeCommentId={activeCommentId}
@@ -868,8 +1451,8 @@ export function DocumentEditorClient({
         </div>
       </main>
 
-      {doc && !loading && !loadError && (
-        <footer className="border-t border-[#E3E6F0] bg-white/80">
+      {doc && !loading && !loadError && !focusMode && (
+        <footer className="no-print border-t border-[#E3E6F0] bg-white/80">
           <div className="mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-xs text-[#5B6275] sm:px-6">
             <div className="flex items-center gap-3">
               <span>
@@ -879,6 +1462,12 @@ export function DocumentEditorClient({
               <span>
                 {stats.chars} {stats.chars === 1 ? "character" : "characters"}
               </span>
+              {featureFlags.outlineAndFocus && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span>{formatReadingTime(stats.words)}</span>
+                </>
+              )}
             </div>
             <div>
               Owner:{" "}
@@ -891,7 +1480,7 @@ export function DocumentEditorClient({
         </footer>
       )}
 
-      {doc && accessLevel === "OWNER" && (
+      {doc && canManageShares && (
         <ShareModal
           open={shareOpen}
           documentId={doc.id}
@@ -902,6 +1491,20 @@ export function DocumentEditorClient({
           shareLink={doc.shareLink ?? null}
           onClose={() => setShareOpen(false)}
           onSharesChanged={refreshDocumentMetadata}
+        />
+      )}
+
+      {doc && !loadError && historyOpen && (
+        <VersionHistoryModal
+          open={historyOpen}
+          documentId={doc.id}
+          canEdit={capabilities.canManageVersions}
+          currentTitle={title || doc.title}
+          getCurrentHtml={() =>
+            editorRef.current?.getHTML() ?? doc.content ?? "<p></p>"
+          }
+          onClose={() => setHistoryOpen(false)}
+          onRestored={handleFullReload}
         />
       )}
     </div>

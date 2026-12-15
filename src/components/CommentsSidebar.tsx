@@ -27,6 +27,7 @@ interface CommentsSidebarProps {
   open: boolean;
   comments: DocumentCommentRecord[];
   activeUser: UserSummary;
+  canComment: boolean;
   canEdit: boolean;
   selectedQuote: string;
   activeCommentId: string | null;
@@ -48,6 +49,7 @@ export function CommentsSidebar({
   open,
   comments,
   activeUser,
+  canComment,
   canEdit,
   selectedQuote,
   activeCommentId,
@@ -111,7 +113,7 @@ export function CommentsSidebar({
     <aside
       data-lenis-prevent
       aria-label="Comments and suggestions"
-      className="flex w-full shrink-0 flex-col rounded-2xl border border-[#E3E6F0] bg-white shadow-xs lg:sticky lg:top-20 lg:max-h-[calc(100vh-6.5rem)] lg:w-96"
+      className="no-print flex w-full shrink-0 flex-col rounded-2xl border border-[#E3E6F0] bg-white shadow-xs lg:sticky lg:top-20 lg:max-h-[calc(100vh-6.5rem)] lg:w-96"
     >
       {/* Header */}
       <div className="flex items-center justify-between border-b border-[#E3E6F0] px-4 py-3">
@@ -161,59 +163,65 @@ export function CommentsSidebar({
       </div>
 
       {/* New Comment Composer */}
-      <form
-        onSubmit={(event) => void handleSubmitNew(event)}
-        className="border-b border-[#E3E6F0] p-3.5"
-      >
-        {selectedQuote && (
-          <div className="mb-2 flex items-start justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50/70 px-2.5 py-1.5 text-xs text-amber-900">
-            <div className="flex min-w-0 items-start gap-1.5">
-              <Quote className="mt-0.5 h-3 w-3 shrink-0 text-amber-600" />
-              <span className="line-clamp-2 italic">
-                &ldquo;{selectedQuote}&rdquo;
-              </span>
+      {canComment ? (
+        <form
+          onSubmit={(event) => void handleSubmitNew(event)}
+          className="border-b border-[#E3E6F0] p-3.5"
+        >
+          {selectedQuote && (
+            <div className="mb-2 flex items-start justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50/70 px-2.5 py-1.5 text-xs text-amber-900">
+              <div className="flex min-w-0 items-start gap-1.5">
+                <Quote className="mt-0.5 h-3 w-3 shrink-0 text-amber-600" />
+                <span className="line-clamp-2 italic">
+                  &ldquo;{selectedQuote}&rdquo;
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={onClearQuote}
+                aria-label="Clear quoted text"
+                className="rounded p-0.5 text-amber-700 hover:bg-amber-100"
+              >
+                <X className="h-3 w-3" />
+              </button>
             </div>
+          )}
+
+          <textarea
+            rows={2}
+            value={newBody}
+            onChange={(event) => setNewBody(event.target.value)}
+            placeholder={
+              selectedQuote
+                ? "Add a comment on selected text..."
+                : "Add a live comment for collaborators..."
+            }
+            className="w-full resize-none rounded-xl border border-[#E3E6F0] bg-[#F7F8FC] px-3 py-2 text-xs text-[#0E152B] placeholder:text-[#9CA3AF] focus:border-[#625efd] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#625efd]/20"
+          />
+
+          <div className="mt-2 flex items-center justify-between gap-2">
+            <span className="text-[11px] text-[#5B6275]">
+              Posting as <strong>{activeUser.name}</strong>
+            </span>
             <button
-              type="button"
-              onClick={onClearQuote}
-              aria-label="Clear quoted text"
-              className="rounded p-0.5 text-amber-700 hover:bg-amber-100"
+              type="submit"
+              disabled={submittingNew || !newBody.trim()}
+              className="inline-flex items-center gap-1 rounded-lg bg-[#625efd] px-3 py-1.5 text-xs font-medium text-white shadow-xs shadow-[#625efd]/20 transition-colors hover:bg-[#514ce8] disabled:cursor-not-allowed disabled:opacity-50"
             >
-              <X className="h-3 w-3" />
+              {submittingNew ? (
+                <Loader2 className="h-3 w-3 animate-spin" />
+              ) : (
+                <Send className="h-3 w-3" />
+              )}
+              Comment
             </button>
           </div>
-        )}
-
-        <textarea
-          rows={2}
-          value={newBody}
-          onChange={(event) => setNewBody(event.target.value)}
-          placeholder={
-            selectedQuote
-              ? "Add a comment on selected text..."
-              : "Add a live comment for collaborators..."
-          }
-          className="w-full resize-none rounded-xl border border-[#E3E6F0] bg-[#F7F8FC] px-3 py-2 text-xs text-[#0E152B] placeholder:text-[#9CA3AF] focus:border-[#625efd] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#625efd]/20"
-        />
-
-        <div className="mt-2 flex items-center justify-between gap-2">
-          <span className="text-[11px] text-[#5B6275]">
-            Posting as <strong>{activeUser.name}</strong>
-          </span>
-          <button
-            type="submit"
-            disabled={submittingNew || !newBody.trim()}
-            className="inline-flex items-center gap-1 rounded-lg bg-[#625efd] px-3 py-1.5 text-xs font-medium text-white shadow-xs shadow-[#625efd]/20 transition-colors hover:bg-[#514ce8] disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {submittingNew ? (
-              <Loader2 className="h-3 w-3 animate-spin" />
-            ) : (
-              <Send className="h-3 w-3" />
-            )}
-            Comment
-          </button>
+        </form>
+      ) : (
+        <div className="border-b border-[#E3E6F0] bg-[#F7F8FC] px-4 py-2.5 text-[11px] text-[#5B6275]">
+          Read-only access — upgrade to Commenter or higher to post comments.
         </div>
-      </form>
+      )}
 
       {/* Thread List */}
       <div className="flex-1 space-y-3 overflow-y-auto p-3.5">
@@ -435,34 +443,36 @@ export function CommentsSidebar({
                 )}
 
                 {/* Inline Reply Input */}
-                <form
-                  onSubmit={(event) => void handleSubmitReply(event, comment.id)}
-                  className="mt-2.5 flex items-center gap-1.5"
-                >
-                  <input
-                    type="text"
-                    value={replyDrafts[comment.id] ?? ""}
-                    onChange={(event) =>
-                      setReplyDrafts((prev) => ({
-                        ...prev,
-                        [comment.id]: event.target.value,
-                      }))
-                    }
-                    placeholder="Reply..."
-                    className="min-w-0 flex-1 rounded-lg border border-[#E3E6F0] bg-[#F7F8FC] px-2.5 py-1 text-[11px] text-[#0E152B] placeholder:text-[#9CA3AF] focus:border-[#625efd] focus:bg-white focus:outline-none"
-                  />
-                  <button
-                    type="submit"
-                    disabled={
-                      busyId === `reply-${comment.id}` ||
-                      !(replyDrafts[comment.id] ?? "").trim()
-                    }
-                    aria-label="Send reply"
-                    className="rounded-lg bg-[#625efd]/10 p-1.5 text-[#625efd] hover:bg-[#625efd]/20 disabled:opacity-40"
+                {canComment && (
+                  <form
+                    onSubmit={(event) => void handleSubmitReply(event, comment.id)}
+                    className="mt-2.5 flex items-center gap-1.5"
                   >
-                    <Send className="h-3 w-3" />
-                  </button>
-                </form>
+                    <input
+                      type="text"
+                      value={replyDrafts[comment.id] ?? ""}
+                      onChange={(event) =>
+                        setReplyDrafts((prev) => ({
+                          ...prev,
+                          [comment.id]: event.target.value,
+                        }))
+                      }
+                      placeholder="Reply..."
+                      className="min-w-0 flex-1 rounded-lg border border-[#E3E6F0] bg-[#F7F8FC] px-2.5 py-1 text-[11px] text-[#0E152B] placeholder:text-[#9CA3AF] focus:border-[#625efd] focus:bg-white focus:outline-none"
+                    />
+                    <button
+                      type="submit"
+                      disabled={
+                        busyId === `reply-${comment.id}` ||
+                        !(replyDrafts[comment.id] ?? "").trim()
+                      }
+                      aria-label="Send reply"
+                      className="rounded-lg bg-[#625efd]/10 p-1.5 text-[#625efd] hover:bg-[#625efd]/20 disabled:opacity-40"
+                    >
+                      <Send className="h-3 w-3" />
+                    </button>
+                  </form>
+                )}
               </div>
             );
           })

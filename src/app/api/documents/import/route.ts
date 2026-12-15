@@ -20,7 +20,10 @@ export async function POST(request: NextRequest) {
 
     const file = formData.get("file");
     if (!(file instanceof File)) {
-      throw new AppError("Please attach a .txt, .md, or .docx file", 400);
+      throw new AppError(
+        "Please attach a .txt, .md, .docx, or .pdf file",
+        400,
+      );
     }
 
     const arrayBuffer = await file.arrayBuffer();

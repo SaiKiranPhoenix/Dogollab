@@ -1,6 +1,35 @@
-export type ShareRole = "VIEWER" | "EDITOR";
-export type LinkAccess = "RESTRICTED" | "LINK_VIEW" | "LINK_EDIT";
+export type ShareRole =
+  | "VIEWER"
+  | "COMMENTER"
+  | "SUGGESTER"
+  | "EDITOR"
+  | "ADMIN";
+
+export type LinkAccess =
+  | "RESTRICTED"
+  | "LINK_VIEW"
+  | "LINK_COMMENT"
+  | "LINK_SUGGEST"
+  | "LINK_EDIT";
+
 export type DocumentAccessLevel = "OWNER" | ShareRole | "NONE";
+
+export type DocumentKind = "DOCUMENT" | "PDF";
+
+export interface DocumentCapabilities {
+  accessLevel: DocumentAccessLevel;
+  canRead: boolean;
+  canExport: boolean;
+  canComment: boolean;
+  canSuggest: boolean;
+  canEdit: boolean;
+  canResolveComments: boolean;
+  canDecideSuggestions: boolean;
+  canManageVersions: boolean;
+  canManageShares: boolean;
+  canDelete: boolean;
+}
+
 export type ConnectionStatus =
   | "connecting"
   | "synced"
@@ -21,6 +50,8 @@ export interface DocumentShareRecord {
   documentId: string;
   userId: string;
   role: ShareRole;
+  allowExport: boolean;
+  expiresAt: string | null;
   createdAt?: string;
   user: UserSummary;
 }
@@ -30,6 +61,8 @@ export interface DocumentInviteRecord {
   documentId: string;
   email: string;
   role: ShareRole;
+  allowExport: boolean;
+  expiresAt: string | null;
   token: string;
   createdAt?: string;
 }
@@ -42,11 +75,15 @@ export interface DocumentLinkRecord {
 export interface DocumentSummaryRecord {
   id: string;
   title: string;
+  docType?: DocumentKind;
+  pdfPageCount?: number | null;
   version: number;
   ownerId: string;
   owner: UserSummary;
   shares: DocumentShareRecord[];
   shareLink?: DocumentLinkRecord | null;
+  excerpt?: string;
+  pinned?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -67,6 +104,7 @@ export interface RealtimePeer {
   email: string;
   color: string;
   isSelf?: boolean;
+  pdfCursor?: { pageIndex: number; x: number; y: number } | null;
 }
 
 export interface EmailDeliveryResult {
@@ -108,4 +146,17 @@ export interface DocumentCommentRecord {
   author: UserSummary;
   resolvedBy: UserSummary | null;
   replies: DocumentCommentReplyRecord[];
+}
+
+export interface DocumentVersionRecord {
+  id: string;
+  documentId: string;
+  versionNumber: number;
+  label: string | null;
+  title: string;
+  content: string;
+  wordCount: number;
+  createdById: string;
+  createdBy: UserSummary;
+  createdAt: string;
 }

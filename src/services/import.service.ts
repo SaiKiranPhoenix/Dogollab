@@ -14,8 +14,18 @@ export async function importDocumentForUser(
   const document = await prisma.document.create({
     data: {
       title: parsed.title,
+      docType: parsed.docType,
       content: safeContent,
+      ...(parsed.pdfBytes ? { pdfData: new Uint8Array(parsed.pdfBytes) } : {}),
+      ...(parsed.pdfPageCount !== undefined
+        ? { pdfPageCount: parsed.pdfPageCount }
+        : {}),
       ownerId,
+      shareLink: {
+        create: {
+          access: "RESTRICTED",
+        },
+      },
     },
     select: documentDetailSelect,
   });
@@ -24,7 +34,13 @@ export async function importDocumentForUser(
     event: "document.imported",
     actorId: ownerId,
     documentId: document.id,
-    metadata: { extension: parsed.extension },
+    metadata: {
+      extension: parsed.extension,
+      docType: parsed.docType,
+      ...(parsed.pdfPageCount !== undefined
+        ? { pdfPageCount: parsed.pdfPageCount }
+        : {}),
+    },
   });
 
   return document;

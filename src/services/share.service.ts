@@ -36,6 +36,20 @@ function resolveAppBaseUrl(overrideUrl?: string): string {
   return candidate.replace(/\/+$/, "");
 }
 
+function parseExpirationDate(expiresAt?: string | null): Date | null {
+  if (!expiresAt) {
+    return null;
+  }
+  const parsed = new Date(expiresAt);
+  if (Number.isNaN(parsed.getTime())) {
+    throw new AppError("Invalid expiration date", 400);
+  }
+  if (parsed.getTime() <= Date.now()) {
+    throw new AppError("Expiration date must be in the future", 400);
+  }
+  return parsed;
+}
+
 export async function shareDocumentForOwner(
   documentId: string,
   actorUserId: string,
@@ -43,12 +57,17 @@ export async function shareDocumentForOwner(
     userId?: string;
     email?: string;
     role: ShareRole;
+    allowExport?: boolean;
+    expiresAt?: string | null;
     appBaseUrl?: string;
   },
 ) {
   const existing = await getDocumentPermissionsOrThrow(documentId);
   if (!canManageShares(existing, actorUserId)) {
-    throw new AppError("Only the document owner can share this document", 403);
+    throw new AppError(
+      "Only the document owner or admins can share this document",
+      403,
+    );
   }
 
   let targetUser = input.userId ? await findUserById(input.userId) : null;
@@ -61,6 +80,8 @@ export async function shareDocumentForOwner(
   const owner = await findUserById(existing.ownerId);
   await ensureDocumentShareLink(documentId);
 
+  const allowExport = input.allowExport ?? true;
+  const expiresAt = parseExpirationDate(input.expiresAt);
   const baseUrl = resolveAppBaseUrl(input.appBaseUrl);
   const documentTitle = existing.title || "Untitled Document";
 
@@ -77,11 +98,17 @@ export async function shareDocumentForOwner(
             userId: targetUser.id,
           },
         },
-        update: { role: input.role },
+        update: {
+          role: input.role,
+          allowExport,
+          expiresAt,
+        },
         create: {
           documentId,
           userId: targetUser.id,
           role: input.role,
+          allowExport,
+          expiresAt,
         },
         select: shareSelect,
       });
@@ -112,6 +139,7 @@ export async function shareDocumentForOwner(
       metadata: {
         targetUserId: targetUser.id,
         role: input.role,
+        allowExport,
         emailStatus: emailDelivery.status,
       },
     });
@@ -134,11 +162,18 @@ export async function shareDocumentForOwner(
         email: normalizedEmail,
       },
     },
-    update: { role: input.role, invitedById: actorUserId },
+    update: {
+      role: input.role,
+      allowExport,
+      expiresAt,
+      invitedById: actorUserId,
+    },
     create: {
       documentId,
       email: normalizedEmail,
       role: input.role,
+      allowExport,
+      expiresAt,
       invitedById: actorUserId,
     },
     select: inviteSelect,
@@ -161,6 +196,7 @@ export async function shareDocumentForOwner(
     metadata: {
       invitedEmail: normalizedEmail,
       role: input.role,
+      allowExport,
       emailStatus: emailDelivery.status,
     },
   });
@@ -176,7 +212,10 @@ export async function resendInviteEmailForOwner(
 ) {
   const existing = await getDocumentPermissionsOrThrow(documentId);
   if (!canManageShares(existing, actorUserId)) {
-    throw new AppError("Only the document owner can resend invitations", 403);
+    throw new AppError(
+      "Only the document owner or admins can resend invitations",
+      403,
+    );
   }
 
   const invite = await prisma.documentInvite.findUnique({
@@ -208,11 +247,16 @@ export async function updateShareRoleForOwner(
   documentId: string,
   shareId: string,
   actorUserId: string,
-  role: ShareRole,
+  input:
+    | ShareRole
+    | { role?: ShareRole; allowExport?: boolean; expiresAt?: string | null },
 ) {
   const existing = await getDocumentPermissionsOrThrow(documentId);
   if (!canManageShares(existing, actorUserId)) {
-    throw new AppError("Only the document owner can update permissions", 403);
+    throw new AppError(
+      "Only the document owner or admins can update permissions",
+      403,
+    );
   }
 
   const targetShare = existing.shares.find((entry) => entry.id === shareId);
@@ -220,9 +264,21 @@ export async function updateShareRoleForOwner(
     throw new AppError("Share not found", 404);
   }
 
+  const normalized = typeof input === "string" ? { role: input } : input;
+  const nextExpiresAt =
+    normalized.expiresAt !== undefined
+      ? parseExpirationDate(normalized.expiresAt)
+      : undefined;
+
   const share = await prisma.documentShare.update({
     where: { id: shareId },
-    data: { role },
+    data: {
+      ...(normalized.role !== undefined ? { role: normalized.role } : {}),
+      ...(normalized.allowExport !== undefined
+        ? { allowExport: normalized.allowExport }
+        : {}),
+      ...(nextExpiresAt !== undefined ? { expiresAt: nextExpiresAt } : {}),
+    },
     select: shareSelect,
   });
 
@@ -232,7 +288,11 @@ export async function updateShareRoleForOwner(
     event: "document.shared",
     actorId: actorUserId,
     documentId,
-    metadata: { targetUserId: share.userId, role },
+    metadata: {
+      targetUserId: share.userId,
+      role: share.role,
+      allowExport: share.allowExport,
+    },
   });
 
   return { share };
@@ -245,7 +305,10 @@ export async function revokeShareForOwner(
 ) {
   const existing = await getDocumentPermissionsOrThrow(documentId);
   if (!canManageShares(existing, actorUserId)) {
-    throw new AppError("Only the document owner can revoke access", 403);
+    throw new AppError(
+      "Only the document owner or admins can revoke access",
+      403,
+    );
   }
 
   const targetShare = existing.shares.find((entry) => entry.id === shareId);
@@ -277,7 +340,10 @@ export async function revokeInviteForOwner(
 ) {
   const existing = await getDocumentPermissionsOrThrow(documentId);
   if (!canManageShares(existing, actorUserId)) {
-    throw new AppError("Only the document owner can revoke invitations", 403);
+    throw new AppError(
+      "Only the document owner or admins can revoke invitations",
+      403,
+    );
   }
 
   const deleted = await prisma.documentInvite.deleteMany({
@@ -304,7 +370,10 @@ export async function updateDocumentLinkForOwner(
 ) {
   const existing = await getDocumentPermissionsOrThrow(documentId);
   if (!canManageShares(existing, actorUserId)) {
-    throw new AppError("Only the document owner can update link access", 403);
+    throw new AppError(
+      "Only the document owner or admins can update link access",
+      403,
+    );
   }
 
   const nextToken = input.rotateToken ? randomUUID() : undefined;
@@ -351,11 +420,20 @@ export async function resolveShareTokenForUser(
       documentId: true,
       email: true,
       role: true,
+      allowExport: true,
+      expiresAt: true,
       document: { select: { ownerId: true } },
     },
   });
 
   if (invite) {
+    if (invite.expiresAt && invite.expiresAt <= new Date()) {
+      throw new AppError(
+        "This invitation has expired. Ask the document owner for a new invite.",
+        403,
+      );
+    }
+
     if (invite.email.toLowerCase() !== actorUser.email.toLowerCase()) {
       throw new AppError(
         `This invitation was sent to ${invite.email}. Sign in with that Google account to accept.`,
@@ -372,11 +450,17 @@ export async function resolveShareTokenForUser(
               userId: actorUser.id,
             },
           },
-          update: { role: invite.role },
+          update: {
+            role: invite.role,
+            allowExport: invite.allowExport,
+            expiresAt: invite.expiresAt,
+          },
           create: {
             documentId: invite.documentId,
             userId: actorUser.id,
             role: invite.role,
+            allowExport: invite.allowExport,
+            expiresAt: invite.expiresAt,
           },
         });
       }
@@ -394,7 +478,14 @@ export async function resolveShareTokenForUser(
       document: {
         select: {
           ownerId: true,
-          shares: { select: { userId: true, role: true } },
+          shares: {
+            select: {
+              userId: true,
+              role: true,
+              allowExport: true,
+              expiresAt: true,
+            },
+          },
         },
       },
     },

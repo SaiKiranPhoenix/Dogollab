@@ -1,5 +1,7 @@
+import { getDocumentExcerpt } from "@/lib/format";
 import type {
   DocumentInviteRecord,
+  DocumentKind,
   DocumentLinkRecord,
   DocumentRecord,
   DocumentShareRecord,
@@ -15,6 +17,8 @@ interface RawShare {
   documentId: string;
   userId: string;
   role: ShareRole;
+  allowExport: boolean;
+  expiresAt: Date | null;
   createdAt: Date;
   user: UserSummary;
 }
@@ -24,6 +28,8 @@ interface RawInvite {
   documentId: string;
   email: string;
   role: ShareRole;
+  allowExport: boolean;
+  expiresAt: Date | null;
   token: string;
   createdAt: Date;
 }
@@ -36,6 +42,11 @@ interface RawShareLink {
 interface RawDocumentSummary {
   id: string;
   title: string;
+  docType?: DocumentKind;
+  pdfPageCount?: number | null;
+  content?: string;
+  excerpt?: string;
+  pinned?: boolean;
   version: number;
   ownerId: string;
   createdAt: Date;
@@ -53,6 +64,7 @@ interface RawDocumentDetail extends RawDocumentSummary {
 function serializeShare(share: RawShare): DocumentShareRecord {
   return {
     ...share,
+    expiresAt: share.expiresAt ? share.expiresAt.toISOString() : null,
     createdAt: share.createdAt.toISOString(),
   };
 }
@@ -60,6 +72,7 @@ function serializeShare(share: RawShare): DocumentShareRecord {
 function serializeInvite(invite: RawInvite): DocumentInviteRecord {
   return {
     ...invite,
+    expiresAt: invite.expiresAt ? invite.expiresAt.toISOString() : null,
     createdAt: invite.createdAt.toISOString(),
   };
 }
@@ -82,6 +95,8 @@ export function serializeDocumentSummary(
   return {
     id: doc.id,
     title: doc.title,
+    ...(doc.docType !== undefined ? { docType: doc.docType } : {}),
+    ...(doc.pdfPageCount !== undefined ? { pdfPageCount: doc.pdfPageCount } : {}),
     version: doc.version,
     ownerId: doc.ownerId,
     owner: doc.owner,
@@ -89,6 +104,12 @@ export function serializeDocumentSummary(
     updatedAt: doc.updatedAt.toISOString(),
     shares: doc.shares.map(serializeShare),
     shareLink: serializeShareLink(doc.shareLink),
+    ...(doc.excerpt !== undefined
+      ? { excerpt: doc.excerpt }
+      : doc.content !== undefined
+        ? { excerpt: getDocumentExcerpt(doc.content) }
+        : {}),
+    ...(doc.pinned !== undefined ? { pinned: doc.pinned } : {}),
   };
 }
 

@@ -70,6 +70,22 @@ export function htmlToPlainText(html: string): string {
     .replace(/&amp;/g, "&")
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
     .replace(/\s+/g, " ")
     .trim();
+}
+
+/**
+ * Produces a concise single-line preview snippet from document HTML.
+ */
+export function getDocumentExcerpt(html: string, maxLength = 120): string {
+  const plain = htmlToPlainText(html);
+  if (!plain) {
+    return "";
+  }
+  if (plain.length <= maxLength) {
+    return plain;
+  }
+  return `${plain.slice(0, maxLength - 1).trimEnd()}…`;
 }

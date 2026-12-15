@@ -1,10 +1,15 @@
 import { emitDomainEvent } from "@/lib/events";
+import { recordAnalyticsEvent } from "@/lib/analytics";
+import { isFeatureEnabled } from "@/lib/feature-flags";
+import { getDocumentExcerpt } from "@/lib/format";
+import { createBlankPdfBytes } from "@/lib/pdf-export";
+import { getDocumentTemplateById } from "@/lib/templates";
 import { AppError } from "@/lib/http";
 import {
   canDeleteDocument,
   canEditDocument,
-  canReadDocument,
-  getUserDocumentAccess,
+  canManageShares,
+  resolveDocumentCapabilities,
   type ShareRole,
 } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
@@ -16,6 +21,8 @@ export const shareSelect = {
   documentId: true,
   userId: true,
   role: true,
+  allowExport: true,
+  expiresAt: true,
   createdAt: true,
   user: { select: userSelect },
 } as const;
@@ -25,6 +32,8 @@ export const inviteSelect = {
   documentId: true,
   email: true,
   role: true,
+  allowExport: true,
+  expiresAt: true,
   token: true,
   createdAt: true,
 } as const;
@@ -37,6 +46,8 @@ export const shareLinkSelect = {
 export const documentSummarySelect = {
   id: true,
   title: true,
+  docType: true,
+  pdfPageCount: true,
   version: true,
   ownerId: true,
   createdAt: true,
@@ -65,7 +76,13 @@ const permissionSelect = {
   title: true,
   ownerId: true,
   shares: {
-    select: { id: true, userId: true, role: true },
+    select: {
+      id: true,
+      userId: true,
+      role: true,
+      allowExport: true,
+      expiresAt: true,
+    },
   },
   shareLink: {
     select: { access: true },
@@ -90,28 +107,49 @@ export async function listDocumentsForUser(
   const limit = options?.limit ?? 20;
   const cursor = options?.cursor;
 
-  const [ownedRows, sharedDocs] = await Promise.all([
+  const now = new Date();
+  const pinnedEnabled =
+    isFeatureEnabled("pinnedDocs") &&
+    typeof prisma.documentPin?.findMany === "function";
+
+  const [ownedRows, sharedDocs, pinRows] = await Promise.all([
     prisma.document.findMany({
       where: { ownerId: userId },
       orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
       take: limit + 1,
       ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
-      select: documentSummarySelect,
+      select: {
+        ...documentSummarySelect,
+        content: true,
+      },
     }),
     prisma.document.findMany({
-      where: { shares: { some: { userId } } },
+      where: {
+        shares: {
+          some: {
+            userId,
+            OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
+          },
+        },
+      },
       orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
       take: limit,
       select: {
         id: true,
         title: true,
+        docType: true,
+        pdfPageCount: true,
+        content: true,
         version: true,
         ownerId: true,
         createdAt: true,
         updatedAt: true,
         owner: { select: userSelect },
         shares: {
-          where: { userId },
+          where: {
+            userId,
+            OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
+          },
           select: shareSelect,
         },
         shareLink: {
@@ -119,34 +157,114 @@ export async function listDocumentsForUser(
         },
       },
     }),
+    pinnedEnabled
+      ? prisma.documentPin.findMany({
+          where: { userId },
+          select: { documentId: true },
+        })
+      : Promise.resolve([]),
   ]);
 
+  const pinnedIds = new Set(pinRows.map((pin) => pin.documentId));
+
   let nextCursor: string | null = null;
-  const owned =
+  const slicedOwned =
     ownedRows.length > limit ? ownedRows.slice(0, limit) : ownedRows;
   if (ownedRows.length > limit) {
-    nextCursor = owned[owned.length - 1]?.id ?? null;
+    nextCursor = slicedOwned[slicedOwned.length - 1]?.id ?? null;
   }
 
-  const shared = sharedDocs.map((doc) => ({
+  const owned = slicedOwned.map(({ content, ...rest }) => ({
+    ...rest,
+    excerpt: getDocumentExcerpt(content),
+    pinned: pinnedIds.has(rest.id),
+  }));
+
+  const shared = sharedDocs.map(({ content, ...doc }) => ({
     ...doc,
     role: doc.shares[0]?.role ?? ("VIEWER" as ShareRole),
+    excerpt: getDocumentExcerpt(content),
+    pinned: pinnedIds.has(doc.id),
   }));
 
   return { owned, shared, nextCursor };
 }
 
+export async function getDocumentPdfDataForUser(documentId: string) {
+  const document = await prisma.document.findUnique({
+    where: { id: documentId },
+    select: {
+      id: true,
+      title: true,
+      docType: true,
+      pdfData: true,
+      pdfPageCount: true,
+      ownerId: true,
+      shares: {
+        select: {
+          userId: true,
+          role: true,
+          allowExport: true,
+          expiresAt: true,
+        },
+      },
+      shareLink: {
+        select: { access: true },
+      },
+    },
+  });
+
+  if (!document) {
+    throw new AppError("Document not found", 404);
+  }
+
+  return document;
+}
+
 export async function createDocumentForUser(
   ownerId: string,
-  input: { title?: string; content?: string },
+  input: {
+    title?: string;
+    content?: string;
+    templateId?: string;
+    docType?: "DOCUMENT" | "PDF";
+  },
 ) {
+  const template =
+    input.templateId && isFeatureEnabled("templates")
+      ? getDocumentTemplateById(input.templateId)
+      : null;
+
+  const docType = input.docType === "PDF" ? "PDF" : "DOCUMENT";
+  const blankPdfBytes =
+    docType === "PDF" ? await createBlankPdfBytes() : undefined;
+
   const safeContent =
-    input.content !== undefined ? sanitizeDocumentHtml(input.content) : "<p></p>";
+    input.content !== undefined
+      ? sanitizeDocumentHtml(input.content)
+      : template
+        ? sanitizeDocumentHtml(template.content)
+        : "<p></p>";
+
+  const resolvedTitle =
+    input.title ??
+    (template
+      ? template.defaultTitle
+      : docType === "PDF"
+        ? "Untitled PDF"
+        : "Untitled Document");
 
   const document = await prisma.document.create({
     data: {
-      title: input.title ?? "Untitled Document",
+      title: resolvedTitle,
+      docType,
       content: safeContent,
+      ...(blankPdfBytes
+        ? {
+            pdfData: new Uint8Array(blankPdfBytes),
+            pdfPageCount: 1,
+          }
+        : {}),
       ownerId,
       shareLink: {
         create: {
@@ -163,6 +281,16 @@ export async function createDocumentForUser(
     documentId: document.id,
   });
 
+  if (template) {
+    void recordAnalyticsEvent({
+      event: "template_used",
+      feature: "templates",
+      userId: ownerId,
+      documentId: document.id,
+      metadata: { templateId: template.id },
+    });
+  }
+
   return document;
 }
 
@@ -174,24 +302,23 @@ export async function getDocumentForUser(documentId: string, userId: string) {
   if (!document) {
     throw new AppError("Document not found", 404);
   }
-  if (!canReadDocument(document, userId)) {
+  const capabilities = resolveDocumentCapabilities(document, userId);
+  if (!capabilities.canRead) {
     throw new AppError(
       "You do not have permission to view this document",
       403,
     );
   }
 
-  const accessLevel = getUserDocumentAccess(document, userId);
-
   return {
-    document:
-      accessLevel === "OWNER"
-        ? document
-        : {
-            ...document,
-            invites: undefined,
-          },
-    accessLevel,
+    document: canManageShares(document, userId)
+      ? document
+      : {
+          ...document,
+          invites: undefined,
+        },
+    accessLevel: capabilities.accessLevel,
+    capabilities,
   };
 }
 
@@ -256,17 +383,17 @@ export async function updateDocumentForUser(
     metadata: { version: document.version },
   });
 
-  const accessLevel = getUserDocumentAccess(document, userId);
+  const capabilities = resolveDocumentCapabilities(document, userId);
 
   return {
-    document:
-      accessLevel === "OWNER"
-        ? document
-        : {
-            ...document,
-            invites: undefined,
-          },
-    accessLevel,
+    document: canManageShares(document, userId)
+      ? document
+      : {
+          ...document,
+          invites: undefined,
+        },
+    accessLevel: capabilities.accessLevel,
+    capabilities,
   };
 }
 

@@ -28,7 +28,7 @@ export async function PATCH(
       id,
       shareId,
       user.id,
-      parsed.data.role,
+      parsed.data,
     );
     return NextResponse.json(result);
   } catch (error) {

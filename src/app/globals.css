@@ -251,3 +251,43 @@ body {
   border-radius: 2px;
   padding: 1px 2px;
 }
+
+.dogollab-print-only {
+  display: none;
+}
+
+@media print {
+  @page {
+    size: auto;
+    margin: 18mm;
+  }
+
+  body {
+    background: #ffffff !important;
+    color: #0e152b !important;
+  }
+
+  .no-print,
+  .dogollab-editor .collaboration-carets__caret,
+  .dogollab-editor .collaboration-carets__label {
+    display: none !important;
+  }
+
+  .dogollab-print-only {
+    display: block !important;
+  }
+
+  .dogollab-print-sheet {
+    border: none !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
+  }
+
+  .dogollab-editor {
+    padding: 0 !important;
+  }
+
+  .dogollab-editor .ProseMirror {
+    min-height: auto !important;
+  }
+}

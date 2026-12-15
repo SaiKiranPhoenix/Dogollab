@@ -4,9 +4,14 @@ import { AppError } from "@/lib/http";
 import {
   canEditDocument,
   canReadDocument,
-  getUserDocumentAccess,
+  canWriteCrdtDocument,
+  resolveDocumentCapabilities,
 } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
+import {
+  readPdfAnnotationsFromYDoc,
+  type PdfAnnotation,
+} from "@/lib/pdf-collaboration";
 import { realtimeBroker } from "@/lib/realtime-broker";
 import { sanitizeDocumentHtml } from "@/lib/sanitize";
 import { getDocumentPermissionsOrThrow } from "./document.service";
@@ -46,7 +51,14 @@ export async function getRealtimeBootstrap(documentId: string, userId: string) {
       ownerId: true,
       yjsState: true,
       yjsCompactedSeq: true,
-      shares: { select: { userId: true, role: true } },
+      shares: {
+        select: {
+          userId: true,
+          role: true,
+          allowExport: true,
+          expiresAt: true,
+        },
+      },
       shareLink: { select: { access: true } },
     },
   });
@@ -55,8 +67,8 @@ export async function getRealtimeBootstrap(documentId: string, userId: string) {
     throw new AppError("Document not found", 404);
   }
 
-  const accessLevel = getUserDocumentAccess(document, userId);
-  if (accessLevel === "NONE") {
+  const capabilities = resolveDocumentCapabilities(document, userId);
+  if (!capabilities.canRead) {
     throw new AppError(
       "You do not have permission to access this document",
       403,
@@ -100,7 +112,8 @@ export async function getRealtimeBootstrap(documentId: string, userId: string) {
     htmlFallback: needsSeed ? document.content : undefined,
     title: document.title,
     version: document.version,
-    accessLevel,
+    accessLevel: capabilities.accessLevel,
+    capabilities,
     linkAccess: document.shareLink?.access ?? "RESTRICTED",
     activeAwareness: realtimeBroker.getActiveAwareness(documentId),
   };
@@ -114,7 +127,7 @@ export async function seedDocumentCrdtIfEmpty(
   htmlSnapshot?: string,
 ) {
   const existing = await getDocumentPermissionsOrThrow(documentId);
-  if (!canEditDocument(existing, userId)) {
+  if (!canWriteCrdtDocument(existing, userId)) {
     throw new AppError("View-only collaborators cannot initialize editing", 403);
   }
 
@@ -223,8 +236,11 @@ export async function appendDocumentCrdtUpdate(
   htmlSnapshot?: string,
 ) {
   const existing = await getDocumentPermissionsOrThrow(documentId);
-  if (!canEditDocument(existing, userId)) {
-    throw new AppError("View-only collaborators cannot edit this document", 403);
+  if (!canWriteCrdtDocument(existing, userId)) {
+    throw new AppError(
+      "Collaborators without edit or suggest access cannot modify content",
+      403,
+    );
   }
 
   const bytes = base64ToUint8Array(updateBase64);
@@ -330,4 +346,41 @@ export async function fetchIncrementalUpdatesSince(
     actorId: row.actorId,
     updateBase64: uint8ArrayToBase64(row.update),
   }));
+}
+
+export async function loadPdfAnnotationsFromServer(
+  documentId: string,
+): Promise<PdfAnnotation[]> {
+  const docRecord = await prisma.document.findUnique({
+    where: { id: documentId },
+    select: {
+      yjsState: true,
+      yjsCompactedSeq: true,
+    },
+  });
+
+  if (!docRecord) {
+    return [];
+  }
+
+  const uncompacted = await prisma.documentCrdtUpdate.findMany({
+    where: {
+      documentId,
+      seq: { gt: docRecord.yjsCompactedSeq },
+    },
+    orderBy: { seq: "asc" },
+    select: { update: true },
+  });
+
+  const ydoc = new Y.Doc();
+  if (docRecord.yjsState) {
+    Y.applyUpdate(ydoc, docRecord.yjsState);
+  }
+  for (const row of uncompacted) {
+    Y.applyUpdate(ydoc, row.update);
+  }
+
+  const annotations = readPdfAnnotationsFromYDoc(ydoc);
+  ydoc.destroy();
+  return annotations;
 }

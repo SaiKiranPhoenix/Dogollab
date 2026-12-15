@@ -1,5 +1,11 @@
 export const MAX_IMPORT_FILE_SIZE_BYTES = 2 * 1024 * 1024;
-export const ALLOWED_IMPORT_EXTENSIONS = [".txt", ".md", ".docx"] as const;
+export const MAX_PDF_IMPORT_FILE_SIZE_BYTES = 10 * 1024 * 1024;
+export const ALLOWED_IMPORT_EXTENSIONS = [
+  ".txt",
+  ".md",
+  ".docx",
+  ".pdf",
+] as const;
 export type AllowedImportExtension = (typeof ALLOWED_IMPORT_EXTENSIONS)[number];
 
 export class ImportValidationError extends Error {
@@ -49,15 +55,19 @@ export function validateImportFile(
     return {
       ok: false,
       error:
-        "Unsupported file type. Supports .txt, .md, and .docx files (max 2MB).",
+        "Unsupported file type. Supports .txt, .md, .docx (max 2MB), and .pdf (max 10MB).",
       status: 400,
     };
   }
 
-  if (sizeBytes < 0 || sizeBytes > MAX_IMPORT_FILE_SIZE_BYTES) {
+  const maxBytes =
+    ext === ".pdf" ? MAX_PDF_IMPORT_FILE_SIZE_BYTES : MAX_IMPORT_FILE_SIZE_BYTES;
+  const limitLabel = ext === ".pdf" ? "10MB" : "2MB";
+
+  if (sizeBytes < 0 || sizeBytes > maxBytes) {
     return {
       ok: false,
-      error: "File exceeds the 2MB maximum size limit.",
+      error: `File exceeds the ${limitLabel} maximum size limit.`,
       status: 400,
     };
   }

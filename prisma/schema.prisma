@@ -9,12 +9,17 @@ datasource db {
 
 enum ShareRole {
   VIEWER
+  COMMENTER
+  SUGGESTER
   EDITOR
+  ADMIN
 }
 
 enum LinkAccess {
   RESTRICTED
   LINK_VIEW
+  LINK_COMMENT
+  LINK_SUGGEST
   LINK_EDIT
 }
 
@@ -28,6 +33,11 @@ enum CommentKind {
   SUGGESTION
 }
 
+enum DocumentType {
+  DOCUMENT
+  PDF
+}
+
 model User {
   id               String                 @id @default(cuid())
   name             String
@@ -38,13 +48,20 @@ model User {
   authoredComments DocumentComment[]      @relation("AuthoredComments")
   resolvedComments DocumentComment[]      @relation("ResolvedComments")
   commentReplies   DocumentCommentReply[]
+  createdVersions  DocumentVersion[]      @relation("CreatedVersions")
+  pins             DocumentPin[]
+  analyticsEvents  AnalyticsEvent[]
+  lastSeenActivityAt DateTime?
   createdAt        DateTime               @default(now())
 }
 
 model Document {
   id              String               @id @default(cuid())
   title           String               @default("Untitled Document")
+  docType         DocumentType         @default(DOCUMENT)
   content         String               @default("")
+  pdfData         Bytes?
+  pdfPageCount    Int?
   version         Int                  @default(1)
   yjsState        Bytes?
   yjsCompactedSeq Int                  @default(0)
@@ -55,6 +72,8 @@ model Document {
   shareLink       DocumentLink?
   crdtUpdates     DocumentCrdtUpdate[]
   comments        DocumentComment[]
+  versions        DocumentVersion[]
+  pins            DocumentPin[]
   createdAt       DateTime             @default(now())
   updatedAt       DateTime             @updatedAt
 
@@ -63,13 +82,15 @@ model Document {
 }
 
 model DocumentShare {
-  id         String    @id @default(cuid())
-  documentId String
-  userId     String
-  role       ShareRole @default(VIEWER)
-  document   Document  @relation(fields: [documentId], references: [id], onDelete: Cascade)
-  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  createdAt  DateTime  @default(now())
+  id          String    @id @default(cuid())
+  documentId  String
+  userId      String
+  role        ShareRole @default(VIEWER)
+  allowExport Boolean   @default(true)
+  expiresAt   DateTime?
+  document    Document  @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt   DateTime  @default(now())
 
   @@unique([documentId, userId])
   @@index([userId])
@@ -81,6 +102,8 @@ model DocumentInvite {
   documentId  String
   email       String
   role        ShareRole @default(VIEWER)
+  allowExport Boolean   @default(true)
+  expiresAt   DateTime?
   invitedById String
   token       String    @unique @default(cuid())
   document    Document  @relation(fields: [documentId], references: [id], onDelete: Cascade)
@@ -150,4 +173,49 @@ model DocumentCommentReply {
   createdAt DateTime        @default(now())
 
   @@index([commentId, createdAt])
+}
+
+model DocumentVersion {
+  id            String   @id @default(cuid())
+  documentId    String
+  versionNumber Int
+  label         String?
+  title         String
+  content       String
+  yjsState      Bytes?
+  wordCount     Int      @default(0)
+  createdById   String
+  document      Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  createdBy     User     @relation("CreatedVersions", fields: [createdById], references: [id], onDelete: Cascade)
+  createdAt     DateTime @default(now())
+
+  @@unique([documentId, versionNumber])
+  @@index([documentId, createdAt(sort: Desc)])
+}
+
+model DocumentPin {
+  id         String   @id @default(cuid())
+  documentId String
+  userId     String
+  createdAt  DateTime @default(now())
+  document   Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([documentId, userId])
+  @@index([userId, createdAt(sort: Desc)])
+}
+
+model AnalyticsEvent {
+  id         String   @id @default(cuid())
+  event      String
+  feature    String
+  userId     String?
+  documentId String?
+  metadata   Json?
+  createdAt  DateTime @default(now())
+  user       User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([feature, createdAt(sort: Desc)])
+  @@index([event, createdAt(sort: Desc)])
+  @@index([userId, createdAt(sort: Desc)])
 }

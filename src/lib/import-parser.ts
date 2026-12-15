@@ -1,9 +1,12 @@
 import mammoth from "mammoth";
 import { marked } from "marked";
+import { PDFDocument } from "pdf-lib";
+import { extractText } from "unpdf";
 import {
   ALLOWED_IMPORT_EXTENSIONS,
   ImportValidationError,
   MAX_IMPORT_FILE_SIZE_BYTES,
+  MAX_PDF_IMPORT_FILE_SIZE_BYTES,
   extractDocumentTitle,
   getFileExtension,
   validateImportFile,
@@ -14,6 +17,7 @@ export {
   ALLOWED_IMPORT_EXTENSIONS,
   ImportValidationError,
   MAX_IMPORT_FILE_SIZE_BYTES,
+  MAX_PDF_IMPORT_FILE_SIZE_BYTES,
   extractDocumentTitle,
   getFileExtension,
   validateImportFile,
@@ -43,8 +47,35 @@ export function plainTextToHtml(text: string): string {
     .join("");
 }
 
+function pdfPagesToHtml(pages: string[]): string {
+  const blocks: string[] = [];
+  pages.forEach((rawPageText, index) => {
+    const trimmed = rawPageText.replace(/\r\n?/g, "\n").trim();
+    if (!trimmed) {
+      return;
+    }
+    if (pages.length > 1) {
+      blocks.push(`<h2>Page ${index + 1}</h2>`);
+    }
+    const paragraphs = trimmed
+      .split(/\n{2,}|\n/)
+      .map((line) => line.trim())
+      .filter(Boolean);
+    for (const para of paragraphs) {
+      blocks.push(`<p>${escapeHtml(para)}</p>`);
+    }
+  });
+  return blocks.join("") || "<p>PDF Document</p>";
+}
+
+function hasPdfHeader(buffer: Buffer): boolean {
+  const head = buffer.subarray(0, 1024).toString("latin1");
+  return head.includes("%PDF-");
+}
+
 /**
- * Parses an uploaded .txt, .md, or .docx buffer into HTML and derives a title.
+ * Parses an uploaded .txt, .md, .docx, or .pdf buffer into sanitized HTML
+ * and (for PDFs) validates binary structure and page metadata.
  */
 export async function parseImportedFileToHtml(params: {
   filename: string;
@@ -54,6 +85,9 @@ export async function parseImportedFileToHtml(params: {
   title: string;
   content: string;
   extension: AllowedImportExtension;
+  docType: "DOCUMENT" | "PDF";
+  pdfBytes?: Buffer;
+  pdfPageCount?: number;
 }> {
   const validation = validateImportFile(params.filename, params.size);
   if (!validation.ok) {
@@ -63,6 +97,50 @@ export async function parseImportedFileToHtml(params: {
   const nodeBuffer = Buffer.isBuffer(params.buffer)
     ? params.buffer
     : Buffer.from(params.buffer);
+
+  if (validation.extension === ".pdf") {
+    if (!hasPdfHeader(nodeBuffer)) {
+      throw new ImportValidationError(
+        "Invalid PDF file. Please upload an uncorrupted PDF document.",
+        400,
+      );
+    }
+
+    let pageCount = 1;
+    try {
+      const pdfDoc = await PDFDocument.load(nodeBuffer, {
+        ignoreEncryption: false,
+      });
+      pageCount = Math.max(1, pdfDoc.getPageCount());
+    } catch (error) {
+      const message =
+        error instanceof Error && error.message.toLowerCase().includes("encrypt")
+          ? "Password-protected or encrypted PDFs cannot be imported yet."
+          : "Could not read this PDF file. Please check that it is valid.";
+      throw new ImportValidationError(message, 400);
+    }
+
+    let extractedPages: string[] = [];
+    try {
+      const extracted = await extractText(new Uint8Array(nodeBuffer), {
+        mergePages: false,
+      });
+      extractedPages = Array.isArray(extracted.text)
+        ? extracted.text
+        : [String(extracted.text ?? "")];
+    } catch {
+      extractedPages = [];
+    }
+
+    return {
+      title: extractDocumentTitle(params.filename),
+      content: pdfPagesToHtml(extractedPages),
+      extension: ".pdf",
+      docType: "PDF",
+      pdfBytes: nodeBuffer,
+      pdfPageCount: pageCount,
+    };
+  }
 
   let content = "";
 
@@ -81,5 +159,6 @@ export async function parseImportedFileToHtml(params: {
     title: extractDocumentTitle(params.filename),
     content,
     extension: validation.extension,
+    docType: "DOCUMENT",
   };
 }
