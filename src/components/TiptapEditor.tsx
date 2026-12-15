@@ -236,11 +236,11 @@ export function TiptapEditor({
   }
 
   return (
-    <div className="overflow-hidden rounded-2xl border border-[#E3E6F0] bg-white shadow-xs">
+    <div className="dogollab-print-sheet overflow-hidden rounded-2xl border border-[#E3E6F0] bg-white shadow-xs">
       <div
         role="toolbar"
         aria-label="Formatting and collaboration toolbar"
-        className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E3E6F0] bg-[#F7F8FC]/90 px-4 py-2"
+        className="no-print flex flex-wrap items-center justify-between gap-2 border-b border-[#E3E6F0] bg-[#F7F8FC]/90 px-4 py-2"
       >
         {editable ? (
           <div className="flex flex-wrap items-center gap-1">

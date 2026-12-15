@@ -38,6 +38,7 @@ model User {
   authoredComments DocumentComment[]      @relation("AuthoredComments")
   resolvedComments DocumentComment[]      @relation("ResolvedComments")
   commentReplies   DocumentCommentReply[]
+  createdVersions  DocumentVersion[]      @relation("CreatedVersions")
   createdAt        DateTime               @default(now())
 }
 
@@ -55,6 +56,7 @@ model Document {
   shareLink       DocumentLink?
   crdtUpdates     DocumentCrdtUpdate[]
   comments        DocumentComment[]
+  versions        DocumentVersion[]
   createdAt       DateTime             @default(now())
   updatedAt       DateTime             @updatedAt
 
@@ -150,4 +152,22 @@ model DocumentCommentReply {
   createdAt DateTime        @default(now())
 
   @@index([commentId, createdAt])
+}
+
+model DocumentVersion {
+  id            String   @id @default(cuid())
+  documentId    String
+  versionNumber Int
+  label         String?
+  title         String
+  content       String
+  yjsState      Bytes?
+  wordCount     Int      @default(0)
+  createdById   String
+  document      Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  createdBy     User     @relation("CreatedVersions", fields: [createdById], references: [id], onDelete: Cascade)
+  createdAt     DateTime @default(now())
+
+  @@unique([documentId, versionNumber])
+  @@index([documentId, createdAt(sort: Desc)])
 }

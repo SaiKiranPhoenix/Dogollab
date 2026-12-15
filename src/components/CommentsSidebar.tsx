@@ -111,7 +111,7 @@ export function CommentsSidebar({
     <aside
       data-lenis-prevent
       aria-label="Comments and suggestions"
-      className="flex w-full shrink-0 flex-col rounded-2xl border border-[#E3E6F0] bg-white shadow-xs lg:sticky lg:top-20 lg:max-h-[calc(100vh-6.5rem)] lg:w-96"
+      className="no-print flex w-full shrink-0 flex-col rounded-2xl border border-[#E3E6F0] bg-white shadow-xs lg:sticky lg:top-20 lg:max-h-[calc(100vh-6.5rem)] lg:w-96"
     >
       {/* Header */}
       <div className="flex items-center justify-between border-b border-[#E3E6F0] px-4 py-3">

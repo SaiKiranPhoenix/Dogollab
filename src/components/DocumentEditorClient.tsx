@@ -6,11 +6,17 @@ import {
   ArrowLeft,
   Check,
   CheckCircle2,
+  ChevronDown,
+  Download,
   Eye,
+  FileCode,
+  FileDown,
   GitPullRequest,
+  History,
   Link2,
   Loader2,
   MessageSquareText,
+  Printer,
   RefreshCw,
   Share2,
   WifiOff,
@@ -18,6 +24,12 @@ import {
 import Image from "next/image";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  buildStandaloneHtml,
+  htmlToMarkdown,
+  sanitizeDownloadFilename,
+  triggerFileDownload,
+} from "@/lib/export";
 import { countTextStats, getInitials, htmlToPlainText } from "@/lib/format";
 import { DogollabRealtimeProvider } from "@/lib/realtime-client";
 import {
@@ -41,6 +53,7 @@ import { NavbarAuth } from "./NavbarAuth";
 import { ShareModal } from "./ShareModal";
 import { TiptapEditor } from "./TiptapEditor";
 import { useToast } from "./ToastProvider";
+import { VersionHistoryModal } from "./VersionHistoryModal";
 
 interface DocumentEditorClientProps {
   documentId: string;
@@ -83,6 +96,8 @@ export function DocumentEditorClient({
   const [seedHtml, setSeedHtml] = useState<string | null>(null);
   const [sessionEpoch, setSessionEpoch] = useState(0);
   const [shareOpen, setShareOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [retryingSync, setRetryingSync] = useState(false);
 
@@ -178,6 +193,11 @@ export function DocumentEditorClient({
         },
         onCommentsChanged: () => {
           void refreshComments();
+        },
+        onDocumentRestored: (payload) => {
+          setTitle(payload.title);
+          setSessionEpoch((prev) => prev + 1);
+          toast.info(`Document restored to v${payload.versionNumber}`);
         },
         onResyncRequired: () => {
           setSessionEpoch((prev) => prev + 1);
@@ -509,6 +529,63 @@ export function DocumentEditorClient({
     );
   }
 
+  useEffect(() => {
+    if (!exportMenuOpen) {
+      return;
+    }
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setExportMenuOpen(false);
+      }
+    }
+    function onWindowClick() {
+      setExportMenuOpen(false);
+    }
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("click", onWindowClick);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("click", onWindowClick);
+    };
+  }, [exportMenuOpen]);
+
+  const handleExportPdf = () => {
+    setExportMenuOpen(false);
+    const previousTitle = window.document.title;
+    window.document.title = title.trim() || "Untitled Document";
+    window.print();
+    setTimeout(() => {
+      window.document.title = previousTitle;
+    }, 300);
+  };
+
+  const handleExportMarkdown = () => {
+    setExportMenuOpen(false);
+    const liveHtml = editorRef.current?.getHTML() ?? doc?.content ?? "<p></p>";
+    const md = htmlToMarkdown(title || "Untitled Document", liveHtml);
+    const filename = sanitizeDownloadFilename(
+      title || "Untitled Document",
+      "md",
+    );
+    triggerFileDownload(filename, md, "text/markdown;charset=utf-8");
+    toast.success(`Exported ${filename}`);
+  };
+
+  const handleExportHtml = () => {
+    setExportMenuOpen(false);
+    const liveHtml = editorRef.current?.getHTML() ?? doc?.content ?? "<p></p>";
+    const htmlDoc = buildStandaloneHtml(
+      title || "Untitled Document",
+      liveHtml,
+    );
+    const filename = sanitizeDownloadFilename(
+      title || "Untitled Document",
+      "html",
+    );
+    triggerFileDownload(filename, htmlDoc, "text/html;charset=utf-8");
+    toast.success(`Exported ${filename}`);
+  };
+
   const openThreadCount = useMemo(
     () => comments.filter((c) => c.status === "OPEN").length,
     [comments],
@@ -528,7 +605,7 @@ export function DocumentEditorClient({
 
   return (
     <div className="flex min-h-screen flex-col bg-[#F7F8FC] text-[#0E152B]">
-      <header className="sticky top-0 z-30 border-b border-[#E3E6F0] bg-white/95 backdrop-blur-xs">
+      <header className="no-print sticky top-0 z-30 border-b border-[#E3E6F0] bg-white/95 backdrop-blur-xs">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
           <div className="flex min-w-0 flex-1 items-center gap-2.5">
             <Link
@@ -687,6 +764,89 @@ export function DocumentEditorClient({
             {doc && !loadError && (
               <button
                 type="button"
+                onClick={() => setHistoryOpen(true)}
+                title="Version history"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#E3E6F0] bg-white px-2.5 py-1.5 text-[13px] font-medium text-[#0E152B] transition-colors duration-150 hover:border-[#625efd]/40 hover:text-[#625efd]"
+              >
+                <History className="h-3.5 w-3.5 text-[#5B6275]" />
+                <span className="hidden md:inline">History</span>
+              </button>
+            )}
+
+            {doc && !loadError && (
+              <div
+                className="relative"
+                onClick={(event) => event.stopPropagation()}
+              >
+                <button
+                  type="button"
+                  aria-haspopup="menu"
+                  aria-expanded={exportMenuOpen}
+                  onClick={() => setExportMenuOpen((prev) => !prev)}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#E3E6F0] bg-white px-2.5 py-1.5 text-[13px] font-medium text-[#0E152B] transition-colors duration-150 hover:border-[#625efd]/40 hover:text-[#625efd]"
+                >
+                  <Download className="h-3.5 w-3.5 text-[#5B6275]" />
+                  <span className="hidden md:inline">Export</span>
+                  <ChevronDown className="h-3 w-3 text-[#5B6275]" />
+                </button>
+
+                {exportMenuOpen && (
+                  <div
+                    role="menu"
+                    className="animate-modal-in absolute right-0 z-40 mt-1.5 w-52 overflow-hidden rounded-xl border border-[#E3E6F0] bg-white p-1.5 shadow-lg"
+                  >
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={handleExportPdf}
+                      className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-medium text-[#0E152B] transition-colors hover:bg-[#F7F8FC] hover:text-[#625efd]"
+                    >
+                      <Printer className="h-3.5 w-3.5 text-[#625efd]" />
+                      <div>
+                        <p>Export as PDF</p>
+                        <p className="text-[10px] font-normal text-[#5B6275]">
+                          Print or Save as PDF
+                        </p>
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={handleExportMarkdown}
+                      className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-medium text-[#0E152B] transition-colors hover:bg-[#F7F8FC] hover:text-[#625efd]"
+                    >
+                      <FileDown className="h-3.5 w-3.5 text-sky-600" />
+                      <div>
+                        <p>Export as Markdown</p>
+                        <p className="text-[10px] font-normal text-[#5B6275]">
+                          Download .md file
+                        </p>
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={handleExportHtml}
+                      className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-medium text-[#0E152B] transition-colors hover:bg-[#F7F8FC] hover:text-[#625efd]"
+                    >
+                      <FileCode className="h-3.5 w-3.5 text-emerald-600" />
+                      <div>
+                        <p>Export as HTML</p>
+                        <p className="text-[10px] font-normal text-[#5B6275]">
+                          Standalone web document
+                        </p>
+                      </div>
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {doc && !loadError && (
+              <button
+                type="button"
                 onClick={() => setCommentsOpen((prev) => !prev)}
                 aria-pressed={commentsOpen}
                 className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[13px] font-medium transition-colors duration-150 ${
@@ -742,7 +902,7 @@ export function DocumentEditorClient({
             {connectionStatus === "error" && !loadError && (
               <div
                 role="alert"
-                className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-xs text-red-900"
+                className="no-print mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-xs text-red-900"
               >
                 <div className="flex items-center gap-2">
                   <AlertCircle className="h-4 w-4 shrink-0 text-red-600" />
@@ -777,7 +937,7 @@ export function DocumentEditorClient({
             {connectionStatus === "offline" && !loadError && (
               <div
                 role="status"
-                className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs text-amber-900"
+                className="no-print mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs text-amber-900"
               >
                 <div className="flex items-center gap-2">
                   <WifiOff className="h-4 w-4 shrink-0 text-amber-600" />
@@ -827,7 +987,16 @@ export function DocumentEditorClient({
                 </Link>
               </div>
             ) : doc && provider ? (
-              <TiptapEditor
+              <>
+                <div className="dogollab-print-only mb-6 border-b border-[#E3E6F0] pb-4">
+                  <h1 className="font-serif text-4xl tracking-tight text-[#0E152B]">
+                    {title || "Untitled Document"}
+                  </h1>
+                  <p className="mt-1 text-xs text-[#5B6275]">
+                    {doc.owner.name} &middot; {stats.words} words
+                  </p>
+                </div>
+                <TiptapEditor
                 provider={provider}
                 editable={canEdit}
                 editorMode={editorMode}
@@ -845,6 +1014,7 @@ export function DocumentEditorClient({
                 onCommentMarkClicked={handleCommentMarkClicked}
                 onSuggestionTouched={handleSuggestionTouched}
               />
+              </>
             ) : null}
           </div>
 
@@ -869,7 +1039,7 @@ export function DocumentEditorClient({
       </main>
 
       {doc && !loading && !loadError && (
-        <footer className="border-t border-[#E3E6F0] bg-white/80">
+        <footer className="no-print border-t border-[#E3E6F0] bg-white/80">
           <div className="mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-xs text-[#5B6275] sm:px-6">
             <div className="flex items-center gap-3">
               <span>
@@ -902,6 +1072,20 @@ export function DocumentEditorClient({
           shareLink={doc.shareLink ?? null}
           onClose={() => setShareOpen(false)}
           onSharesChanged={refreshDocumentMetadata}
+        />
+      )}
+
+      {doc && !loadError && historyOpen && (
+        <VersionHistoryModal
+          open={historyOpen}
+          documentId={doc.id}
+          canEdit={canEdit}
+          currentTitle={title || doc.title}
+          getCurrentHtml={() =>
+            editorRef.current?.getHTML() ?? doc.content ?? "<p></p>"
+          }
+          onClose={() => setHistoryOpen(false)}
+          onRestored={handleFullReload}
         />
       )}
     </div>

@@ -84,6 +84,12 @@ export const updateCommentSchema = z
     { message: "Provide status, resolution, or updated body" },
   );
 
+export const createVersionSchema = z.object({
+  label: z.string().trim().max(100).optional(),
+  title: z.string().trim().min(1).max(200).optional(),
+  content: z.string().max(2_000_000).optional(),
+});
+
 export const realtimePostSchema = z.discriminatedUnion("action", [
   z.object({
     action: z.literal("seed"),

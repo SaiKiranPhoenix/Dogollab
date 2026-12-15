@@ -39,6 +39,15 @@ export type RealtimeServerEvent =
   | {
       type: "comments-changed";
       commentId?: string;
+    }
+  | {
+      type: "versions-changed";
+    }
+  | {
+      type: "document-restored";
+      versionNumber: number;
+      title: string;
+      actorId: string;
     };
 
 interface AwarenessEntry {

@@ -62,6 +62,11 @@ export interface RealtimeProviderCallbacks {
     linkAccess?: LinkAccess,
   ) => void;
   onCommentsChanged?: () => void;
+  onVersionsChanged?: () => void;
+  onDocumentRestored?: (payload: {
+    versionNumber: number;
+    title: string;
+  }) => void;
   onResyncRequired?: () => void;
   getHtmlSnapshot?: () => string | undefined;
 }
@@ -335,6 +340,18 @@ export class DogollabRealtimeProvider {
 
     es.addEventListener("comments-changed", () => {
       this.callbacks.onCommentsChanged?.();
+    });
+
+    es.addEventListener("versions-changed", () => {
+      this.callbacks.onVersionsChanged?.();
+    });
+
+    es.addEventListener("document-restored", (rawEvent) => {
+      const data = JSON.parse((rawEvent as MessageEvent<string>).data) as {
+        versionNumber: number;
+        title: string;
+      };
+      this.callbacks.onDocumentRestored?.(data);
     });
 
     es.onerror = () => {

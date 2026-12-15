@@ -109,3 +109,16 @@ export interface DocumentCommentRecord {
   resolvedBy: UserSummary | null;
   replies: DocumentCommentReplyRecord[];
 }
+
+export interface DocumentVersionRecord {
+  id: string;
+  documentId: string;
+  versionNumber: number;
+  label: string | null;
+  title: string;
+  content: string;
+  wordCount: number;
+  createdById: string;
+  createdBy: UserSummary;
+  createdAt: string;
+}
