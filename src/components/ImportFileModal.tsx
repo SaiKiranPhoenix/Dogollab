@@ -1,13 +1,14 @@
 "use client";
 
-import { FileUp, X } from "lucide-react";
-import { useRef, useState } from "react";
+import { FileText, FileUp, Loader2, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { validateImportFile } from "@/lib/import-validation";
+import { useToast } from "./ToastProvider";
 
 interface ImportFileModalProps {
   open: boolean;
   onClose: () => void;
-  onImported: (documentId: string) => void;
+  onImported: (documentId: string, title: string) => void;
 }
 
 export function ImportFileModal({
@@ -15,10 +16,25 @@ export function ImportFileModal({
   onClose,
   onImported,
 }: ImportFileModalProps) {
+  const toast = useToast();
   const inputRef = useRef<HTMLInputElement>(null);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [isDragging, setIsDragging] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
+
+  useEffect(() => {
+    if (!open) {
+      return;
+    }
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape" && !uploading) {
+        onClose();
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open, uploading, onClose]);
 
   if (!open) {
     return null;
@@ -41,6 +57,14 @@ export function ImportFileModal({
     setSelectedFile(file);
   }
 
+  function handleClearFile() {
+    setSelectedFile(null);
+    setError(null);
+    if (inputRef.current) {
+      inputRef.current.value = "";
+    }
+  }
+
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
     if (!selectedFile) {
@@ -61,7 +85,7 @@ export function ImportFileModal({
       });
 
       const payload = (await response.json().catch(() => ({}))) as {
-        document?: { id: string };
+        document?: { id: string; title?: string };
         error?: string;
       };
 
@@ -71,8 +95,10 @@ export function ImportFileModal({
       }
 
       const importedId = payload.document.id;
-      setSelectedFile(null);
-      onImported(importedId);
+      const importedTitle = payload.document.title ?? selectedFile.name;
+      handleClearFile();
+      toast.success("File imported");
+      onImported(importedId, importedTitle);
     } catch {
       setError("Network error while importing file.");
     } finally {
@@ -82,54 +108,80 @@ export function ImportFileModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs"
+      data-lenis-prevent
+      className="animate-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4 backdrop-blur-[2px]"
       role="dialog"
       aria-modal="true"
       aria-labelledby="import-modal-title"
     >
-      <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-xl">
+      <div className="animate-modal-in w-full max-w-md rounded-2xl border border-[#E5E7EB] bg-white p-6 shadow-sm">
         <div className="flex items-start justify-between gap-4">
           <div>
             <h2
               id="import-modal-title"
-              className="text-lg font-semibold text-slate-900"
+              className="text-base font-semibold text-[#111827]"
             >
               Import File
             </h2>
-            <p className="mt-1 text-sm text-slate-600">
-              Supports .txt, .md, and .docx files (max 2MB)
+            <p className="mt-1 text-sm text-[#6B7280]">
+              Supports .txt, .md, and .docx (max 2MB)
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
+            disabled={uploading}
             aria-label="Close import modal"
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+            className="rounded-lg p-1.5 text-[#6B7280] transition-colors duration-150 hover:bg-neutral-100 hover:text-[#111827] disabled:opacity-50"
           >
-            <X className="h-5 w-5" />
+            <X className="h-4 w-4" />
           </button>
         </div>
 
         <form onSubmit={handleSubmit} className="mt-5 space-y-4">
           <div
+            role="button"
+            tabIndex={0}
             onClick={() => inputRef.current?.click()}
-            onDragOver={(e) => e.preventDefault()}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                inputRef.current?.click();
+              }
+            }}
+            onDragEnter={(e) => {
+              e.preventDefault();
+              setIsDragging(true);
+            }}
+            onDragOver={(e) => {
+              e.preventDefault();
+              setIsDragging(true);
+            }}
+            onDragLeave={(e) => {
+              e.preventDefault();
+              setIsDragging(false);
+            }}
             onDrop={(e) => {
               e.preventDefault();
+              setIsDragging(false);
               handleFilePicked(e.dataTransfer.files?.[0] ?? null);
             }}
-            className="flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-slate-300 bg-slate-50 px-4 py-8 text-center transition hover:border-blue-400 hover:bg-blue-50/40"
+            className={`flex cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed px-4 py-8 text-center transition-colors duration-150 focus:outline-none focus:ring-2 focus:ring-[#625efd]/30 ${
+              isDragging
+                ? "border-[#625efd] bg-[#625efd]/5"
+                : "border-[#D1D5DB] bg-[#FAFAFA] hover:border-[#9CA3AF] hover:bg-neutral-100/60"
+            }`}
           >
-            <FileUp className="h-8 w-8 text-blue-600" />
-            <p className="mt-2 text-sm font-medium text-slate-800">
-              {selectedFile
-                ? selectedFile.name
-                : "Click to choose a file or drag and drop"}
+            <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#E5E7EB] bg-white text-[#625efd]">
+              <FileUp className="h-5 w-5" />
+            </span>
+            <p className="mt-3 text-sm font-medium text-[#111827]">
+              {isDragging
+                ? "Drop file to import"
+                : "Drop a file here, or click to browse"}
             </p>
-            <p className="mt-1 text-xs text-slate-500">
-              {selectedFile
-                ? `${(selectedFile.size / 1024).toFixed(1)} KB`
-                : "Converts .txt, .md, or .docx straight into a Dogollab document"}
+            <p className="mt-1 text-xs text-[#6B7280]">
+              Supports .txt, .md, and .docx (max 2MB)
             </p>
             <input
               ref={inputRef}
@@ -142,6 +194,31 @@ export function ImportFileModal({
             />
           </div>
 
+          {selectedFile && (
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-[#E5E7EB] bg-[#FAFAFA] px-3.5 py-2.5">
+              <div className="flex min-w-0 items-center gap-2.5">
+                <FileText className="h-4 w-4 shrink-0 text-[#625efd]" />
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-medium text-[#111827]">
+                    {selectedFile.name}
+                  </p>
+                  <p className="text-xs text-[#6B7280]">
+                    {(selectedFile.size / 1024).toFixed(1)} KB
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={handleClearFile}
+                disabled={uploading}
+                aria-label="Remove selected file"
+                className="rounded-md p-1 text-[#6B7280] transition-colors duration-150 hover:bg-neutral-200/70 hover:text-[#111827] disabled:opacity-50"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
+
           {error && (
             <div
               role="alert"
@@ -151,20 +228,21 @@ export function ImportFileModal({
             </div>
           )}
 
-          <div className="flex items-center justify-end gap-2 pt-2">
+          <div className="flex items-center justify-end gap-2 pt-1">
             <button
               type="button"
               onClick={onClose}
               disabled={uploading}
-              className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+              className="rounded-lg border border-[#E5E7EB] bg-white px-3.5 py-2 text-sm font-medium text-[#111827] transition-colors duration-150 hover:bg-neutral-50 disabled:opacity-50"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={uploading || !selectedFile}
-              className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white shadow-xs hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#625efd] px-3.5 py-2 text-sm font-medium text-white shadow-xs shadow-[#625efd]/25 transition-colors duration-150 hover:bg-[#514ce8] disabled:cursor-not-allowed disabled:opacity-50"
             >
+              {uploading && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
               {uploading ? "Importing..." : "Import Document"}
             </button>
           </div>

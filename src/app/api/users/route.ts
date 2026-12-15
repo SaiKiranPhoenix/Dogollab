@@ -1,28 +1,20 @@
-import { NextRequest, NextResponse } from "next/server";
-import { getActiveUser } from "@/lib/active-user";
-import { prisma } from "@/lib/prisma";
+import { NextResponse } from "next/server";
+import { getCurrentUser } from "@/lib/current-user";
+import { listAllUsers } from "@/lib/documents";
+import { errorResponse } from "@/lib/http";
 
 export const dynamic = "force-dynamic";
 
-export async function GET(request: NextRequest) {
+export async function GET() {
   try {
-    const [users, activeUser] = await Promise.all([
-      prisma.user.findMany({
-        orderBy: { email: "asc" },
-        select: { id: true, name: true, email: true },
-      }),
-      getActiveUser(request),
-    ]);
+    const user = await getCurrentUser();
+    if (!user) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
 
-    return NextResponse.json({
-      users,
-      activeUser,
-    });
+    const users = await listAllUsers();
+    return NextResponse.json({ users, activeUser: user });
   } catch (error) {
-    console.error("Failed to load users:", error);
-    return NextResponse.json(
-      { error: "Failed to load users" },
-      { status: 500 },
-    );
+    return errorResponse(error, "Failed to load users");
   }
 }

@@ -1,7 +1,9 @@
+import { redirect } from "next/navigation";
 import { DocumentEditorClient } from "@/components/DocumentEditorClient";
-import { getActiveUser } from "@/lib/active-user";
-import { canReadDocument, getUserDocumentAccess } from "@/lib/permissions";
-import { prisma } from "@/lib/prisma";
+import { getCurrentUser } from "@/lib/current-user";
+import { getDocumentForUser, listAllUsers } from "@/lib/documents";
+import { AppError } from "@/lib/http";
+import { serializeDocumentDetail } from "@/lib/serialize";
 import type { DocumentAccessLevel, DocumentRecord } from "@/types/dogollab";
 
 export const dynamic = "force-dynamic";
@@ -11,57 +13,35 @@ export default async function DocumentPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  const { id } = await params;
+  const [{ id }, user] = await Promise.all([params, getCurrentUser()]);
 
-  const [users, activeUser, docRow] = await Promise.all([
-    prisma.user.findMany({
-      orderBy: { email: "asc" },
-      select: { id: true, name: true, email: true },
-    }),
-    getActiveUser(),
-    prisma.document.findUnique({
-      where: { id },
-      include: {
-        owner: { select: { id: true, name: true, email: true } },
-        shares: {
-          orderBy: { createdAt: "asc" },
-          include: {
-            user: { select: { id: true, name: true, email: true } },
-          },
-        },
-      },
-    }),
-  ]);
+  if (!user) {
+    redirect(`/login?callbackUrl=${encodeURIComponent(`/docs/${id}`)}`);
+  }
+
+  const users = await listAllUsers();
 
   let initialDocument: DocumentRecord | null = null;
   let initialAccessLevel: DocumentAccessLevel = "NONE";
   let initialError: { status: number; message: string } | null = null;
 
-  if (!docRow) {
-    initialError = { status: 404, message: "Document not found." };
-  } else if (!activeUser || !canReadDocument(docRow, activeUser.id)) {
-    initialError = {
-      status: 403,
-      message: "You do not have permission to view this document.",
-    };
-  } else {
-    initialAccessLevel = getUserDocumentAccess(docRow, activeUser.id);
-    initialDocument = {
-      ...docRow,
-      createdAt: docRow.createdAt.toISOString(),
-      updatedAt: docRow.updatedAt.toISOString(),
-      shares: docRow.shares.map((share) => ({
-        ...share,
-        createdAt: share.createdAt.toISOString(),
-      })),
-    };
+  try {
+    const result = await getDocumentForUser(id, user.id);
+    initialDocument = serializeDocumentDetail(result.document);
+    initialAccessLevel = result.accessLevel;
+  } catch (error) {
+    if (error instanceof AppError) {
+      initialError = { status: error.status, message: error.message };
+    } else {
+      initialError = { status: 500, message: "Failed to load document." };
+    }
   }
 
   return (
     <DocumentEditorClient
       documentId={id}
       initialUsers={users}
-      initialActiveUser={activeUser}
+      activeUser={user}
       initialDocument={initialDocument}
       initialAccessLevel={initialAccessLevel}
       initialError={initialError}

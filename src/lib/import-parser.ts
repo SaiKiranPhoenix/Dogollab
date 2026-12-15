@@ -2,6 +2,7 @@ import mammoth from "mammoth";
 import { marked } from "marked";
 import {
   ALLOWED_IMPORT_EXTENSIONS,
+  ImportValidationError,
   MAX_IMPORT_FILE_SIZE_BYTES,
   extractDocumentTitle,
   getFileExtension,
@@ -11,22 +12,13 @@ import {
 
 export {
   ALLOWED_IMPORT_EXTENSIONS,
+  ImportValidationError,
   MAX_IMPORT_FILE_SIZE_BYTES,
   extractDocumentTitle,
   getFileExtension,
   validateImportFile,
   type AllowedImportExtension,
 };
-
-export class ImportValidationError extends Error {
-  status: number;
-
-  constructor(message: string, status = 400) {
-    super(message);
-    this.name = "ImportValidationError";
-    this.status = status;
-  }
-}
 
 function escapeHtml(value: string): string {
   return value

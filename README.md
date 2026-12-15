@@ -1,63 +1,73 @@
 # Dogollab
 
-A lightweight collaborative document editor inspired by Google Docs, built for the **Ajaia Full Stack Product Engineer** assignment.
+A lightweight collaborative document editor inspired by Google Docs, built with **Next.js (App Router)**, **TypeScript**, **Tailwind CSS**, **Prisma 7** on **Neon Lakebase Postgres**, **Auth.js v5 (Google OAuth)**, **Tiptap**, and **Vitest**.
 
-- **Live Demo:** `https://dogollab.vercel.app` *(replace with your Vercel URL)*
-- **Health Check:** `https://dogollab.vercel.app/api/health`
-- **Stack:** Next.js (App Router) · TypeScript · Tailwind CSS · Tiptap · Prisma 7 · Neon PostgreSQL · Vitest · Vercel
+## Features
 
----
+- **Google OAuth Authentication**: Sign in with Google via Auth.js v5 (`next-auth@beta`) at `/login`. All workspace pages (`/dashboard`, `/docs/[id]`) and document/user API endpoints require an authenticated session.
+- **Document Dashboard (`/dashboard`)**: Title search across **My Documents** and **Shared With Me**, relative update timestamps, owner attribution, and `Owner` / `Editor` / `Viewer` badges.
+- **Rich Text Editor (`/docs/[id]`)**: Tiptap editor with grouped toolbar (Bold, Italic, Underline, H1, H2, Bullet List, Numbered List), inline title editing, 800ms debounced autosave (`Saving...` / `Saved` / `Error`), live word & character counts, and toast feedback.
+- **Role-Based Access Control**:
+  - `OWNER`: Full read, write, share/revoke, and delete access.
+  - `EDITOR`: Read and write access.
+  - `VIEWER`: Read-only access (`editable: false` and `"View only"` badge; `PATCH` returns `403`).
+- **File Import**: Drag-and-drop or browse `.txt`, `.md`, and `.docx` files (max **2MB**) into editable Dogollab documents.
 
-## Quick Reviewer Walkthrough (60 Seconds)
+## Supported File Types for Import
 
-No sign-up required. Use the **`Acting as`** switcher in the top navigation bar to test multi-user workflows immediately:
+| Extension | Conversion Method | Max Size |
+| --- | --- | --- |
+| `.txt` | Escaped & wrapped line-by-line in `<p>` tags | 2MB |
+| `.md` | Parsed to HTML using `marked` | 2MB |
+| `.docx` | Converted to HTML using `mammoth` | 2MB |
 
-1. **Create & Format (`Alice`)**: Click **+ New Document**, rename the title inline, apply **Bold, Italic, Underline, H1/H2, and Bullet/Numbered Lists**, wait for the `"Saved"` indicator, and refresh the page to confirm persistence.
-2. **Import a File (`Alice`)**: Click **Import File** and upload any `.txt`, `.md`, or `.docx` file (up to 2MB) to convert it into an editable document. Uploading an unsupported type shows a clear validation error.
-3. **Test Sharing & Permissions (`Alice` → `Bob` / `Charlie`)**: Open a document as **Alice**, click **Share**, and grant **Charlie** `Viewer` access (or **Bob** `Editor` access). Switch the top-bar user to **Charlie** to see the document appear under **Shared With Me** in read-only mode (`View only` badge, editing disabled, `PATCH` blocked with `403`).
-
----
-
-## Core Capabilities Implemented
-
-### 1. Document Creation & Rich-Text Editing
-- Create, rename (inline), edit, delete, and reopen documents from the dashboard (`/`) and editor (`/docs/[id]`).
-- Built on **Tiptap** with a focused formatting toolbar: **Bold**, **Italic**, **Underline**, **H1 / H2 Headings**, **Bullet List**, and **Numbered List**.
-- **800ms debounced autosave** with explicit `Saving...` / `Saved` / `Error` status feedback.
-
-### 2. File Upload & Document Import
-- Upload a file directly into the workflow to create a new editable document titled after the filename.
-- Client-side and server-side validation for file extension and size limit.
-
-| Supported Extension | Conversion Method | Max Size |
-| :--- | :--- | :--- |
-| `.txt` | HTML-escaped and wrapped line-by-line in `<p>` tags | 2 MB |
-| `.md` | Parsed to HTML via `marked` | 2 MB |
-| `.docx` | Converted to HTML via `mammoth` | 2 MB |
-
-*Unsupported file types and files over 2 MB are rejected with clear UI feedback and a `400` API response.*
-
-### 3. Sharing & Access Control
-- Clear visual separation on the dashboard between **My Documents** and **Shared With Me** (displaying owner attribution and `Editor` / `Viewer` badges).
-- Server-enforced role checks on every document and share API route:
-  - **`OWNER`**: Read, edit, rename, share/revoke collaborators, and delete.
-  - **`EDITOR`**: Read, edit, and rename (cannot delete or manage sharing).
-  - **`VIEWER`**: Read-only (`editable: false` in the editor UI; `PATCH` / `DELETE` return `403`).
-
-### 4. Persistence
-- Full relational persistence in **Neon PostgreSQL** via **Prisma 7** (`User`, `Document`, `DocumentShare` models with cascade deletes and unique `(documentId, userId)` constraints).
-- Formatting, document structure, ownership, and sharing state persist across page refreshes and serverless deployments.
-
----
-
-## Local Setup & Run Instructions
-
-### Prerequisites
-- Node.js 20+
-- A PostgreSQL connection string (e.g., Neon Postgres)
-
-### Steps
+## Local Setup
 
 1. **Install dependencies**
+
    ```bash
    npm install
+   ```
+
+2. **Configure environment**
+
+   Ensure `.env` (or `.env.local`) defines your Neon Postgres connection string and Google OAuth credentials:
+
+   ```env
+   DATABASE_URL="postgresql://..."
+
+   AUTH_SECRET="your-random-secret"
+   AUTH_TRUST_HOST=true
+   AUTH_GOOGLE_ID="your-google-oauth-client-id"
+   AUTH_GOOGLE_SECRET="your-google-oauth-client-secret"
+   ```
+
+3. **Push schema, generate Prisma Client, and seed initial users/sample doc**
+
+   ```bash
+   npx prisma db push
+   npx prisma generate
+   npx tsx prisma/seed.ts
+   ```
+
+4. **Run tests & build**
+
+   ```bash
+   npm test
+   npm run build
+   ```
+
+5. **Start the app**
+
+   ```bash
+   npm run dev
+   # or after build:
+   npm run start
+   ```
+
+## Architecture & Tradeoffs
+
+- **Auth.js v5 JWT sessions with strict server enforcement**: Authenticated Google users are upserted into Postgres `User` rows and attached via `session.user.id`. `src/lib/current-user.ts` enforces session validation across protected routes (`/dashboard`, `/docs/[id]`) and all `/api/documents*` and `/api/users` handlers without fallback impersonation.
+- **Debounced autosave (800ms) over WebSocket CRDTs**: Persisting updates via debounced `PATCH /api/documents/[id]` requests with Prisma on Neon Postgres keeps the stack serverless-friendly and avoids running stateful Yjs/WebSocket sync servers, at the cost of last-write-wins instead of character-level real-time co-editing.
+- **HTML document storage over ProseMirror JSON**: Storing document bodies as HTML enables seamless round-tripping with Tiptap as well as fast, single-step imports from `.md` (`marked`), `.docx` (`mammoth`), and `.txt` without maintaining custom AST converters.
+- **Prisma 7 with `@prisma/adapter-pg` and `pg.Pool`**: Using the Neon pooled `DATABASE_URL` through `PrismaPg` and a `globalThis` singleton avoids connection exhaustion across Next.js hot reloads and serverless route invocations.

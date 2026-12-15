@@ -2,6 +2,16 @@ export const MAX_IMPORT_FILE_SIZE_BYTES = 2 * 1024 * 1024;
 export const ALLOWED_IMPORT_EXTENSIONS = [".txt", ".md", ".docx"] as const;
 export type AllowedImportExtension = (typeof ALLOWED_IMPORT_EXTENSIONS)[number];
 
+export class ImportValidationError extends Error {
+  status: number;
+
+  constructor(message: string, status = 400) {
+    super(message);
+    this.name = "ImportValidationError";
+    this.status = status;
+  }
+}
+
 /**
  * Extracts the lowercased extension (including leading dot) from a filename.
  */

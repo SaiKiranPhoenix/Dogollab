@@ -18,7 +18,3 @@ export const shareDocumentSchema = z.object({
   userId: z.string().trim().min(1, "User is required"),
   role: z.enum(["VIEWER", "EDITOR"]),
 });
-
-export const switchUserSchema = z.object({
-  userId: z.string().trim().min(1, "User ID is required"),
-});

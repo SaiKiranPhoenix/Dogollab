@@ -1,12 +1,11 @@
 import { NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
+import { checkDatabaseHealth } from "@/lib/documents";
 
 export const dynamic = "force-dynamic";
 
 export async function GET() {
   try {
-    await prisma.$queryRaw`SELECT 1`;
-    const userCount = await prisma.user.count();
+    const { userCount } = await checkDatabaseHealth();
     return NextResponse.json({
       status: "ok",
       db: "connected",
@@ -18,7 +17,7 @@ export async function GET() {
       {
         status: "error",
         db: "disconnected",
-        error: error instanceof Error ? error.message : "Database check failed",
+        error: "Database connection failed",
       },
       { status: 500 },
     );

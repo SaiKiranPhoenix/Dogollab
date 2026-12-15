@@ -5,6 +5,7 @@ export interface UserSummary {
   id: string;
   name: string;
   email: string;
+  image?: string | null;
 }
 
 export interface DocumentShareRecord {
@@ -16,10 +17,9 @@ export interface DocumentShareRecord {
   user: UserSummary;
 }
 
-export interface DocumentRecord {
+export interface DocumentSummaryRecord {
   id: string;
   title: string;
-  content: string;
   ownerId: string;
   owner: UserSummary;
   shares: DocumentShareRecord[];
@@ -27,6 +27,10 @@ export interface DocumentRecord {
   updatedAt: string;
 }
 
-export interface SharedDocumentRecord extends DocumentRecord {
+export interface DocumentRecord extends DocumentSummaryRecord {
+  content: string;
+}
+
+export interface SharedDocumentRecord extends DocumentSummaryRecord {
   role: ShareRole;
 }

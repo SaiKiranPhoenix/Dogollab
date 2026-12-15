@@ -4,123 +4,74 @@ import {
   FileText,
   FileUp,
   Plus,
+  Search,
   Trash2,
   Users,
+  X,
 } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useState } from "react";
+import { useMemo, useState } from "react";
+import { formatRelativeTime, getInitials } from "@/lib/format";
 import type {
-  DocumentRecord,
+  DocumentSummaryRecord,
   SharedDocumentRecord,
   UserSummary,
 } from "@/types/dogollab";
+import { DeleteConfirmModal } from "./DeleteConfirmModal";
 import { ImportFileModal } from "./ImportFileModal";
-import { UserSwitcher } from "./UserSwitcher";
+import { NavbarAuth } from "./NavbarAuth";
+import { useToast } from "./ToastProvider";
 
 interface DashboardClientProps {
-  initialUsers: UserSummary[];
-  initialActiveUser: UserSummary | null;
-  initialOwned: DocumentRecord[];
+  activeUser: UserSummary;
+  initialOwned: DocumentSummaryRecord[];
   initialShared: SharedDocumentRecord[];
-}
-
-function formatUpdatedAt(isoDate: string): string {
-  const date = new Date(isoDate);
-  if (Number.isNaN(date.getTime())) {
-    return "";
-  }
-  return date.toLocaleString(undefined, {
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  });
+  initialImportOpen?: boolean;
 }
 
 export function DashboardClient({
-  initialUsers,
-  initialActiveUser,
+  activeUser,
   initialOwned,
   initialShared,
+  initialImportOpen = false,
 }: DashboardClientProps) {
   const router = useRouter();
-  const [users, setUsers] = useState<UserSummary[]>(initialUsers);
-  const [activeUser, setActiveUser] = useState<UserSummary | null>(
-    initialActiveUser,
-  );
-  const [owned, setOwned] = useState<DocumentRecord[]>(initialOwned);
-  const [shared, setShared] = useState<SharedDocumentRecord[]>(initialShared);
-  const [loading, setLoading] = useState(false);
+  const toast = useToast();
+
+  const [owned, setOwned] = useState<DocumentSummaryRecord[]>(initialOwned);
+  const [searchQuery, setSearchQuery] = useState("");
   const [creating, setCreating] = useState(false);
-  const [deletingId, setDeletingId] = useState<string | null>(null);
-  const [importOpen, setImportOpen] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [importOpen, setImportOpen] = useState(initialImportOpen);
+  const [deleteTarget, setDeleteTarget] =
+    useState<DocumentSummaryRecord | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
-  const refreshDashboard = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const [usersRes, docsRes] = await Promise.all([
-        fetch("/api/users", { cache: "no-store" }),
-        fetch("/api/documents", { cache: "no-store" }),
-      ]);
+  const normalizedQuery = searchQuery.trim().toLowerCase();
 
-      if (usersRes.ok) {
-        const usersData = (await usersRes.json()) as {
-          users: UserSummary[];
-          activeUser: UserSummary | null;
-        };
-        setUsers(usersData.users);
-        setActiveUser(usersData.activeUser);
-      }
+  const filteredOwned = useMemo(
+    () =>
+      normalizedQuery
+        ? owned.filter((doc) =>
+            doc.title.toLowerCase().includes(normalizedQuery),
+          )
+        : owned,
+    [owned, normalizedQuery],
+  );
 
-      if (!docsRes.ok) {
-        const errPayload = (await docsRes.json().catch(() => ({}))) as {
-          error?: string;
-        };
-        setError(errPayload.error ?? "Failed to load documents.");
-        return;
-      }
-
-      const docsData = (await docsRes.json()) as {
-        activeUser: UserSummary | null;
-        owned: DocumentRecord[];
-        shared: SharedDocumentRecord[];
-      };
-      if (docsData.activeUser) {
-        setActiveUser(docsData.activeUser);
-      }
-      setOwned(docsData.owned);
-      setShared(docsData.shared);
-    } catch {
-      setError("Failed to refresh documents.");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  async function handleSwitchUser(userId: string) {
-    setError(null);
-    const response = await fetch("/api/users/switch", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ userId }),
-    });
-
-    if (!response.ok) {
-      setError("Failed to switch active user.");
-      return;
-    }
-
-    await refreshDashboard();
-    router.refresh();
-  }
+  const filteredShared = useMemo(
+    () =>
+      normalizedQuery
+        ? initialShared.filter((doc) =>
+            doc.title.toLowerCase().includes(normalizedQuery),
+          )
+        : initialShared,
+    [initialShared, normalizedQuery],
+  );
 
   async function handleCreateDocument() {
     setCreating(true);
-    setError(null);
     try {
       const response = await fetch("/api/documents", {
         method: "POST",
@@ -134,168 +85,240 @@ export function DashboardClient({
       };
 
       if (!response.ok || !payload.document?.id) {
-        setError(payload.error ?? "Failed to create document.");
+        toast.error(payload.error ?? "Failed to create document.");
         return;
       }
 
       router.push(`/docs/${payload.document.id}`);
     } catch {
-      setError("Network error while creating document.");
+      toast.error("Network error while creating document.");
     } finally {
       setCreating(false);
     }
   }
 
-  async function handleDeleteDocument(id: string) {
-    setDeletingId(id);
-    setError(null);
+  async function handleConfirmDelete() {
+    if (!deleteTarget) {
+      return;
+    }
+
+    setDeleting(true);
     try {
-      const response = await fetch(`/api/documents/${id}`, {
+      const response = await fetch(`/api/documents/${deleteTarget.id}`, {
         method: "DELETE",
       });
       if (!response.ok) {
         const payload = (await response.json().catch(() => ({}))) as {
           error?: string;
         };
-        setError(payload.error ?? "Failed to delete document.");
+        toast.error(payload.error ?? "Failed to delete document.");
         return;
       }
-      setOwned((prev) => prev.filter((doc) => doc.id !== id));
+
+      const deletedTitle = deleteTarget.title;
+      setOwned((prev) => prev.filter((doc) => doc.id !== deleteTarget.id));
+      setDeleteTarget(null);
+      toast.success(`Deleted "${deletedTitle}"`);
     } catch {
-      setError("Network error while deleting document.");
+      toast.error("Network error while deleting document.");
     } finally {
-      setDeletingId(null);
+      setDeleting(false);
     }
   }
 
   return (
-    <div className="min-h-screen bg-slate-50">
-      <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur-xs">
+    <div className="min-h-screen bg-[#F7F8FC] text-[#0E152B]">
+      <header className="sticky top-0 z-30 border-b border-[#E5E7EB] bg-white/95 backdrop-blur-xs">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-4 py-3 sm:px-6">
-          <div className="flex items-center gap-3">
+          <Link
+            href="/"
+            className="flex items-center gap-3 rounded-lg transition-opacity duration-150 hover:opacity-80"
+          >
             <Image
               src="/dogollab-logo.svg"
               alt="Dogollab logo"
               width={36}
               height={36}
-              className="h-9 w-9 rounded-lg border border-slate-200 bg-white p-0.5 object-contain"
+              className="h-9 w-9 rounded-lg border border-[#E5E7EB] bg-white p-0.5 object-contain"
             />
             <div>
-              <h1 className="text-lg font-bold tracking-tight text-slate-900">
+              <h1 className="text-[15px] font-semibold tracking-tight text-[#111827]">
                 Dogollab
               </h1>
-              <p className="text-xs text-slate-500">
-                Collaborative Document Editor
-              </p>
+              <p className="text-xs text-[#6B7280]">Workspace Documents</p>
             </div>
-          </div>
+          </Link>
 
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
             <button
               type="button"
               onClick={() => void handleCreateDocument()}
               disabled={creating}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-2 text-sm font-medium text-white shadow-xs transition hover:bg-blue-700 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#625efd] px-3.5 py-2 text-[13px] font-medium text-white shadow-xs shadow-[#625efd]/25 transition-colors duration-150 hover:bg-[#514ce8] disabled:opacity-50"
             >
-              <Plus className="h-4 w-4" />
-              {creating ? "Creating..." : "+ New Document"}
+              <Plus className="h-3.5 w-3.5" />
+              {creating ? "Creating..." : "New Document"}
             </button>
 
             <button
               type="button"
               onClick={() => setImportOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 shadow-xs transition hover:bg-slate-50"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#E5E7EB] bg-white px-3.5 py-2 text-[13px] font-medium text-[#111827] transition-colors duration-150 hover:border-[#D1D5DB] hover:bg-neutral-50"
             >
-              <FileUp className="h-4 w-4" />
+              <FileUp className="h-3.5 w-3.5 text-[#6B7280]" />
               Import File
             </button>
 
-            <div className="h-6 w-px bg-slate-200 hidden sm:block" />
+            <div className="hidden h-5 w-px bg-[#E5E7EB] sm:block" />
 
-            <UserSwitcher
-              users={users}
-              activeUser={activeUser}
-              onSwitch={handleSwitchUser}
-              disabled={loading}
-            />
+            <NavbarAuth activeUser={activeUser} />
           </div>
         </div>
       </header>
 
-      <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6 space-y-10">
-        {error && (
-          <div
-            role="alert"
-            className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
-          >
-            {error}
+      <main className="mx-auto max-w-6xl space-y-10 px-4 py-8 sm:px-6">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="relative w-full max-w-sm">
+            <Search
+              aria-hidden="true"
+              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6B7280]"
+            />
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(event) => setSearchQuery(event.target.value)}
+              placeholder="Search documents by title..."
+              aria-label="Search documents by title"
+              className="w-full rounded-lg border border-[#E5E7EB] bg-white py-2 pl-9 pr-9 text-sm text-[#111827] placeholder-[#9CA3AF] transition-colors duration-150 focus:border-[#625efd] focus:outline-none focus:ring-2 focus:ring-[#625efd]/20"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery("")}
+                aria-label="Clear search"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md p-0.5 text-[#6B7280] transition-colors duration-150 hover:bg-neutral-100 hover:text-[#111827]"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
           </div>
-        )}
+
+          <p className="text-xs text-[#6B7280]">
+            {filteredOwned.length + filteredShared.length} accessible{" "}
+            {filteredOwned.length + filteredShared.length === 1
+              ? "document"
+              : "documents"}
+          </p>
+        </div>
 
         <section aria-labelledby="my-documents-heading">
           <div className="flex items-center justify-between">
             <h2
               id="my-documents-heading"
-              className="text-base font-semibold text-slate-900"
+              className="text-sm font-semibold text-[#111827]"
             >
               My Documents
             </h2>
-            <span className="text-xs font-medium text-slate-500">
-              {owned.length} {owned.length === 1 ? "document" : "documents"}
+            <span className="text-xs text-[#6B7280]">
+              {filteredOwned.length}{" "}
+              {filteredOwned.length === 1 ? "document" : "documents"}
             </span>
           </div>
 
-          {owned.length === 0 ? (
-            <div className="mt-4 rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center">
-              <FileText className="mx-auto h-9 w-9 text-slate-300" />
-              <p className="mt-3 text-sm font-medium text-slate-700">
-                No documents owned by {activeUser?.name ?? "you"} yet
+          {filteredOwned.length === 0 ? (
+            <div className="mt-4 rounded-xl border border-dashed border-[#E5E7EB] bg-white px-6 py-12 text-center">
+              <FileText className="mx-auto h-8 w-8 text-[#9CA3AF]" />
+              <p className="mt-3 text-sm font-medium text-[#111827]">
+                {normalizedQuery
+                  ? `No documents match "${searchQuery.trim()}"`
+                  : "No documents yet"}
               </p>
-              <p className="mt-1 text-xs text-slate-500">
-                Create a new document or import a .txt, .md, or .docx file to get started.
+              <p className="mt-1 text-xs text-[#6B7280]">
+                {normalizedQuery
+                  ? "Try clearing your search or create a new document."
+                  : "Create a blank document or import a .txt, .md, or .docx file."}
               </p>
+              {!normalizedQuery && (
+                <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void handleCreateDocument()}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#625efd] px-3 py-1.5 text-xs font-medium text-white transition-colors duration-150 hover:bg-[#514ce8]"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    New Document
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setImportOpen(true)}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#E5E7EB] bg-white px-3 py-1.5 text-xs font-medium text-[#111827] transition-colors duration-150 hover:bg-neutral-50"
+                  >
+                    <FileUp className="h-3.5 w-3.5 text-[#6B7280]" />
+                    Import File
+                  </button>
+                </div>
+              )}
             </div>
           ) : (
-            <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {owned.map((doc) => (
+            <div className="mt-4 grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
+              {filteredOwned.map((doc) => (
                 <div
                   key={doc.id}
-                  className="group flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-xs transition hover:border-blue-300 hover:shadow-md"
+                  className="group flex flex-col justify-between rounded-xl border border-[#E5E7EB] bg-white p-5 transition-colors duration-150 hover:border-[#D1D5DB] hover:bg-neutral-50/40"
                 >
-                  <div>
-                    <div className="flex items-start justify-between gap-3">
-                      <Link
-                        href={`/docs/${doc.id}`}
-                        className="flex items-start gap-2.5 min-w-0 flex-1"
-                      >
-                        <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-blue-600">
-                          <FileText className="h-4 w-4" />
-                        </span>
-                        <h3 className="truncate text-sm font-semibold text-slate-900 group-hover:text-blue-600">
+                  <div className="flex items-start justify-between gap-3">
+                    <Link
+                      href={`/docs/${doc.id}`}
+                      className="flex min-w-0 flex-1 items-start gap-3"
+                    >
+                      <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#E5E7EB] bg-[#FAFAFA] text-[#625efd]">
+                        <FileText className="h-4 w-4" />
+                      </span>
+                      <div className="min-w-0">
+                        <h3 className="truncate text-sm font-semibold text-[#111827] transition-colors duration-150 group-hover:text-[#625efd]">
                           {doc.title}
                         </h3>
-                      </Link>
-                      <button
-                        type="button"
-                        onClick={() => void handleDeleteDocument(doc.id)}
-                        disabled={deletingId === doc.id}
-                        aria-label={`Delete ${doc.title}`}
-                        title="Delete document"
-                        className="rounded-lg p-1.5 text-slate-400 transition hover:bg-red-50 hover:text-red-600 disabled:opacity-50"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    </div>
+                        <p className="mt-0.5 text-xs text-[#6B7280]">
+                          Owner: {doc.owner.name}
+                        </p>
+                      </div>
+                    </Link>
+
+                    <button
+                      type="button"
+                      onClick={() => setDeleteTarget(doc)}
+                      aria-label={`Delete ${doc.title}`}
+                      title="Delete document"
+                      className="rounded-lg p-1.5 text-[#9CA3AF] transition-colors duration-150 hover:bg-red-50 hover:text-red-600"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
                   </div>
 
-                  <div className="mt-5 flex items-center justify-between border-t border-slate-100 pt-3 text-xs text-slate-500">
-                    <span>Updated {formatUpdatedAt(doc.updatedAt)}</span>
-                    {doc.shares.length > 0 && (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 font-medium text-slate-700">
-                        <Users className="h-3 w-3" />
-                        {doc.shares.length}
+                  <div className="mt-5 flex items-center justify-between gap-2 border-t border-[#F3F4F6] pt-3">
+                    <span className="text-xs text-[#6B7280]">
+                      {formatRelativeTime(doc.updatedAt)}
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      {doc.shares.length > 0 && (
+                        <div
+                          className="flex -space-x-1.5"
+                          title={`Shared with ${doc.shares.length}`}
+                        >
+                          {doc.shares.slice(0, 3).map((share) => (
+                            <span
+                              key={share.id}
+                              className="inline-flex h-5 w-5 items-center justify-center rounded-full border border-white bg-neutral-100 text-[9px] font-semibold text-[#374151]"
+                            >
+                              {getInitials(share.user.name)}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                      <span className="rounded-full border border-[#E5E7EB] bg-[#FAFAFA] px-2 py-0.5 text-[11px] font-medium text-[#374151]">
+                        Owner
                       </span>
-                    )}
+                    </div>
                   </div>
                 </div>
               ))}
@@ -307,60 +330,67 @@ export function DashboardClient({
           <div className="flex items-center justify-between">
             <h2
               id="shared-documents-heading"
-              className="text-base font-semibold text-slate-900"
+              className="text-sm font-semibold text-[#111827]"
             >
               Shared With Me
             </h2>
-            <span className="text-xs font-medium text-slate-500">
-              {shared.length} {shared.length === 1 ? "document" : "documents"}
+            <span className="text-xs text-[#6B7280]">
+              {filteredShared.length}{" "}
+              {filteredShared.length === 1 ? "document" : "documents"}
             </span>
           </div>
 
-          {shared.length === 0 ? (
-            <div className="mt-4 rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-10 text-center">
-              <Users className="mx-auto h-8 w-8 text-slate-300" />
-              <p className="mt-2.5 text-sm font-medium text-slate-700">
-                Nothing shared with {activeUser?.name ?? "this user"} yet
+          {filteredShared.length === 0 ? (
+            <div className="mt-4 rounded-xl border border-dashed border-[#E5E7EB] bg-white px-6 py-10 text-center">
+              <Users className="mx-auto h-7 w-7 text-[#9CA3AF]" />
+              <p className="mt-2.5 text-sm font-medium text-[#111827]">
+                {normalizedQuery
+                  ? `No shared documents match "${searchQuery.trim()}"`
+                  : "No shared documents yet"}
               </p>
-              <p className="mt-1 text-xs text-slate-500">
-                Switch to another user and share a document to test collaboration.
+              <p className="mt-1 text-xs text-[#6B7280]">
+                {normalizedQuery
+                  ? "Try another keyword."
+                  : "Documents shared with your email address will appear here."}
               </p>
             </div>
           ) : (
-            <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {shared.map((doc) => (
+            <div className="mt-4 grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
+              {filteredShared.map((doc) => (
                 <Link
                   key={doc.id}
                   href={`/docs/${doc.id}`}
-                  className="group flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-xs transition hover:border-blue-300 hover:shadow-md"
+                  className="group flex flex-col justify-between rounded-xl border border-[#E5E7EB] bg-white p-5 transition-colors duration-150 hover:border-[#D1D5DB] hover:bg-neutral-50/40"
                 >
                   <div className="flex items-start justify-between gap-3">
-                    <div className="flex items-start gap-2.5 min-w-0">
-                      <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-600">
+                    <div className="flex min-w-0 items-start gap-3">
+                      <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#E5E7EB] bg-[#FAFAFA] text-[#6B7280]">
                         <FileText className="h-4 w-4" />
                       </span>
                       <div className="min-w-0">
-                        <h3 className="truncate text-sm font-semibold text-slate-900 group-hover:text-blue-600">
+                        <h3 className="truncate text-sm font-semibold text-[#111827] transition-colors duration-150 group-hover:text-[#625efd]">
                           {doc.title}
                         </h3>
-                        <p className="mt-0.5 text-xs text-slate-500">
+                        <p className="mt-0.5 text-xs text-[#6B7280]">
                           Owner: {doc.owner.name}
                         </p>
                       </div>
                     </div>
+                  </div>
+
+                  <div className="mt-5 flex items-center justify-between gap-2 border-t border-[#F3F4F6] pt-3">
+                    <span className="text-xs text-[#6B7280]">
+                      {formatRelativeTime(doc.updatedAt)}
+                    </span>
                     <span
-                      className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-medium ${
+                      className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
                         doc.role === "EDITOR"
-                          ? "bg-blue-50 text-blue-700"
-                          : "bg-amber-50 text-amber-700"
+                          ? "border border-[#625efd]/20 bg-[#625efd]/10 text-[#625efd]"
+                          : "border border-amber-200 bg-amber-50 text-amber-700"
                       }`}
                     >
                       {doc.role === "EDITOR" ? "Editor" : "Viewer"}
                     </span>
-                  </div>
-
-                  <div className="mt-5 border-t border-slate-100 pt-3 text-xs text-slate-500">
-                    Updated {formatUpdatedAt(doc.updatedAt)}
                   </div>
                 </Link>
               ))}
@@ -376,6 +406,18 @@ export function DashboardClient({
           setImportOpen(false);
           router.push(`/docs/${docId}`);
         }}
+      />
+
+      <DeleteConfirmModal
+        open={deleteTarget !== null}
+        documentTitle={deleteTarget?.title ?? ""}
+        deleting={deleting}
+        onCancel={() => {
+          if (!deleting) {
+            setDeleteTarget(null);
+          }
+        }}
+        onConfirm={handleConfirmDelete}
       />
     </div>
   );
