@@ -15,6 +15,7 @@ import {
   shareLinkSelect,
   shareSelect,
 } from "./document.service";
+import { sendDocumentInviteEmail } from "./email.service";
 import { findUserByEmail, findUserById } from "./user.service";
 
 async function ensureDocumentShareLink(documentId: string) {
@@ -26,10 +27,24 @@ async function ensureDocumentShareLink(documentId: string) {
   });
 }
 
+function resolveAppBaseUrl(overrideUrl?: string): string {
+  const candidate =
+    overrideUrl?.trim() ||
+    process.env.AUTH_URL?.trim() ||
+    process.env.NEXTAUTH_URL?.trim() ||
+    "http://localhost:3000";
+  return candidate.replace(/\/+$/, "");
+}
+
 export async function shareDocumentForOwner(
   documentId: string,
   actorUserId: string,
-  input: { userId?: string; email?: string; role: ShareRole },
+  input: {
+    userId?: string;
+    email?: string;
+    role: ShareRole;
+    appBaseUrl?: string;
+  },
 ) {
   const existing = await getDocumentPermissionsOrThrow(documentId);
   if (!canManageShares(existing, actorUserId)) {
@@ -43,7 +58,11 @@ export async function shareDocumentForOwner(
     targetUser = await findUserByEmail(normalizedEmail);
   }
 
+  const owner = await findUserById(existing.ownerId);
   await ensureDocumentShareLink(documentId);
+
+  const baseUrl = resolveAppBaseUrl(input.appBaseUrl);
+  const documentTitle = existing.title || "Untitled Document";
 
   if (targetUser) {
     if (targetUser.id === existing.ownerId) {
@@ -76,21 +95,34 @@ export async function shareDocumentForOwner(
 
     realtimeBroker.broadcast(documentId, { type: "permissions-changed" });
 
+    const shareUrl = `${baseUrl}/docs/${documentId}`;
+    const emailDelivery = await sendDocumentInviteEmail({
+      toEmail: targetUser.email,
+      inviterName: owner?.name || "A teammate",
+      inviterEmail: owner?.email || "",
+      documentTitle,
+      role: input.role,
+      actionUrl: shareUrl,
+    });
+
     emitDomainEvent({
       event: "document.shared",
       actorId: actorUserId,
       documentId,
-      metadata: { targetUserId: targetUser.id, role: input.role },
+      metadata: {
+        targetUserId: targetUser.id,
+        role: input.role,
+        emailStatus: emailDelivery.status,
+      },
     });
 
-    return { kind: "share" as const, share };
+    return { kind: "share" as const, share, shareUrl, emailDelivery };
   }
 
   if (!normalizedEmail) {
     throw new AppError("Collaborator user not found", 404);
   }
 
-  const owner = await findUserById(existing.ownerId);
   if (owner && owner.email.toLowerCase() === normalizedEmail) {
     throw new AppError("Cannot share a document with its owner", 400);
   }
@@ -112,14 +144,64 @@ export async function shareDocumentForOwner(
     select: inviteSelect,
   });
 
+  const shareUrl = `${baseUrl}/share/${invite.token}`;
+  const emailDelivery = await sendDocumentInviteEmail({
+    toEmail: invite.email,
+    inviterName: owner?.name || "A teammate",
+    inviterEmail: owner?.email || "",
+    documentTitle,
+    role: input.role,
+    actionUrl: shareUrl,
+  });
+
   emitDomainEvent({
     event: "document.shared",
     actorId: actorUserId,
     documentId,
-    metadata: { invitedEmail: normalizedEmail, role: input.role },
+    metadata: {
+      invitedEmail: normalizedEmail,
+      role: input.role,
+      emailStatus: emailDelivery.status,
+    },
   });
 
-  return { kind: "invite" as const, invite };
+  return { kind: "invite" as const, invite, shareUrl, emailDelivery };
+}
+
+export async function resendInviteEmailForOwner(
+  documentId: string,
+  inviteId: string,
+  actorUserId: string,
+  appBaseUrl?: string,
+) {
+  const existing = await getDocumentPermissionsOrThrow(documentId);
+  if (!canManageShares(existing, actorUserId)) {
+    throw new AppError("Only the document owner can resend invitations", 403);
+  }
+
+  const invite = await prisma.documentInvite.findUnique({
+    where: { id: inviteId },
+    select: inviteSelect,
+  });
+
+  if (!invite || invite.documentId !== documentId) {
+    throw new AppError("Invitation not found", 404);
+  }
+
+  const owner = await findUserById(existing.ownerId);
+  const baseUrl = resolveAppBaseUrl(appBaseUrl);
+  const shareUrl = `${baseUrl}/share/${invite.token}`;
+
+  const emailDelivery = await sendDocumentInviteEmail({
+    toEmail: invite.email,
+    inviterName: owner?.name || "A teammate",
+    inviterEmail: owner?.email || "",
+    documentTitle: existing.title || "Untitled Document",
+    role: invite.role,
+    actionUrl: shareUrl,
+  });
+
+  return { invite, shareUrl, emailDelivery };
 }
 
 export async function updateShareRoleForOwner(

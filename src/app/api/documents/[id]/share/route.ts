@@ -24,7 +24,10 @@ export async function POST(
       return zodErrorResponse(parsed.error);
     }
 
-    const result = await shareDocumentForOwner(id, user.id, parsed.data);
+    const result = await shareDocumentForOwner(id, user.id, {
+      ...parsed.data,
+      appBaseUrl: request.nextUrl.origin,
+    });
     return NextResponse.json(result);
   } catch (error) {
     return errorResponse(error, "Failed to share document");

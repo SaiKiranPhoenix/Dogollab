@@ -1,14 +1,18 @@
 "use client";
 
 import {
+  AlertCircle,
   Check,
+  CheckCircle2,
   Copy,
+  ExternalLink,
   Globe,
   Link2,
   Loader2,
   Lock,
   MailPlus,
   RefreshCw,
+  Send,
   ShieldCheck,
   Trash2,
   X,
@@ -19,6 +23,7 @@ import type {
   DocumentInviteRecord,
   DocumentLinkRecord,
   DocumentShareRecord,
+  EmailDeliveryResult,
   LinkAccess,
   ShareRole,
   UserSummary,
@@ -28,6 +33,7 @@ import { useToast } from "./ToastProvider";
 interface ShareModalProps {
   open: boolean;
   documentId: string;
+  documentTitle: string;
   owner: UserSummary;
   shares: DocumentShareRecord[];
   invites: DocumentInviteRecord[];
@@ -36,9 +42,16 @@ interface ShareModalProps {
   onSharesChanged: () => Promise<void>;
 }
 
+interface DeliveryNotice {
+  email: string;
+  shareUrl: string;
+  result: EmailDeliveryResult;
+}
+
 export function ShareModal({
   open,
   documentId,
+  documentTitle,
   owner,
   shares,
   invites,
@@ -55,6 +68,9 @@ export function ShareModal({
   const [linkBusy, setLinkBusy] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [deliveryNotice, setDeliveryNotice] = useState<DeliveryNotice | null>(
+    null,
+  );
 
   useEffect(() => {
     if (!open) {
@@ -79,6 +95,16 @@ export function ShareModal({
       ? `${window.location.origin}/share/${shareLink.token}`
       : "";
 
+  function buildMailtoHref(targetEmail: string, targetUrl: string): string {
+    const subject = encodeURIComponent(
+      `${owner.name} invited you to "${documentTitle}" on Dogollab`,
+    );
+    const body = encodeURIComponent(
+      `Hi,\n\nI shared "${documentTitle}" with you on Dogollab so we can collaborate together.\n\nOpen document: ${targetUrl}\n`,
+    );
+    return `mailto:${encodeURIComponent(targetEmail)}?subject=${subject}&body=${body}`;
+  }
+
   async function copyToClipboard(text: string, key: string, message: string) {
     try {
       await navigator.clipboard.writeText(text);
@@ -102,6 +128,7 @@ export function ShareModal({
 
     setSubmitting(true);
     setError(null);
+    setDeliveryNotice(null);
     try {
       const response = await fetch(`/api/documents/${documentId}/share`, {
         method: "POST",
@@ -111,8 +138,10 @@ export function ShareModal({
 
       const payload = (await response.json().catch(() => ({}))) as {
         kind?: "share" | "invite";
-        share?: { user?: { name: string } };
+        share?: { user?: { name: string; email: string } };
         invite?: { email: string };
+        shareUrl?: string;
+        emailDelivery?: EmailDeliveryResult;
         error?: string;
       };
 
@@ -123,16 +152,33 @@ export function ShareModal({
         return;
       }
 
+      const recipientEmail =
+        payload.invite?.email ?? payload.share?.user?.email ?? trimmedEmail;
+      const targetUrl =
+        payload.shareUrl ||
+        shareUrl ||
+        `${window.location.origin}/docs/${documentId}`;
+
       setEmail("");
       await onSharesChanged();
 
-      if (payload.kind === "invite") {
-        toast.success(
-          `Invited ${payload.invite?.email ?? trimmedEmail} (pending sign-in)`,
+      if (payload.emailDelivery) {
+        setDeliveryNotice({
+          email: recipientEmail,
+          shareUrl: targetUrl,
+          result: payload.emailDelivery,
+        });
+      }
+
+      if (payload.emailDelivery?.status === "sent") {
+        toast.success(`Invitation email sent to ${recipientEmail}`);
+      } else if (payload.kind === "invite") {
+        toast.info(
+          `Access saved for ${recipientEmail} — copy or email the invite link`,
         );
       } else {
         toast.success(
-          `Shared with ${payload.share?.user?.name ?? trimmedEmail}`,
+          `Shared with ${payload.share?.user?.name ?? recipientEmail}`,
         );
       }
     } catch {
@@ -140,6 +186,49 @@ export function ShareModal({
       toast.error("Network error while sharing document.");
     } finally {
       setSubmitting(false);
+    }
+  }
+
+  async function handleResendInvite(invite: DocumentInviteRecord) {
+    setBusyId(`resend-${invite.id}`);
+    setError(null);
+    try {
+      const response = await fetch(
+        `/api/documents/${documentId}/invite/${invite.id}/resend`,
+        { method: "POST" },
+      );
+      const payload = (await response.json().catch(() => ({}))) as {
+        shareUrl?: string;
+        emailDelivery?: EmailDeliveryResult;
+        error?: string;
+      };
+
+      if (!response.ok) {
+        const msg = payload.error ?? "Failed to resend invitation.";
+        setError(msg);
+        toast.error(msg);
+        return;
+      }
+
+      if (payload.emailDelivery) {
+        setDeliveryNotice({
+          email: invite.email,
+          shareUrl:
+            payload.shareUrl ||
+            `${window.location.origin}/share/${invite.token}`,
+          result: payload.emailDelivery,
+        });
+      }
+
+      if (payload.emailDelivery?.status === "sent") {
+        toast.success(`Invitation email resent to ${invite.email}`);
+      } else {
+        toast.info("Email transport not configured — use link or mail app below");
+      }
+    } catch {
+      toast.error("Network error while resending invitation.");
+    } finally {
+      setBusyId(null);
     }
   }
 
@@ -272,7 +361,7 @@ export function ShareModal({
       aria-modal="true"
       aria-labelledby="share-modal-title"
     >
-      <div className="animate-modal-in w-full max-w-lg rounded-2xl border border-[#E3E6F0] bg-white p-6 shadow-lg">
+      <div className="animate-modal-in max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-[#E3E6F0] bg-white p-6 shadow-lg">
         <div className="flex items-start justify-between gap-4">
           <div>
             <h2
@@ -335,6 +424,69 @@ export function ShareModal({
           <p className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
             {error}
           </p>
+        )}
+
+        {deliveryNotice && (
+          <div
+            className={`mt-3 rounded-xl border p-3 text-xs ${
+              deliveryNotice.result.status === "sent"
+                ? "border-emerald-200 bg-emerald-50 text-emerald-900"
+                : "border-amber-200 bg-amber-50 text-amber-950"
+            }`}
+          >
+            <div className="flex items-start gap-2">
+              {deliveryNotice.result.status === "sent" ? (
+                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+              ) : (
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+              )}
+              <div className="min-w-0 flex-1">
+                {deliveryNotice.result.status === "sent" ? (
+                  <p className="font-medium">
+                    Invitation email delivered to {deliveryNotice.email}.
+                  </p>
+                ) : (
+                  <>
+                    <p className="font-medium">
+                      Access granted to {deliveryNotice.email}, but automatic
+                      email was not dispatched.
+                    </p>
+                    {deliveryNotice.result.reason && (
+                      <p className="mt-1 text-[11px] opacity-85">
+                        {deliveryNotice.result.reason}
+                      </p>
+                    )}
+                    <div className="mt-2.5 flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void copyToClipboard(
+                            deliveryNotice.shareUrl,
+                            "notice-link",
+                            "Invite link copied",
+                          )
+                        }
+                        className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-white px-2.5 py-1 text-[11px] font-medium text-[#0E152B] hover:border-[#625efd]/40 hover:text-[#625efd]"
+                      >
+                        <Copy className="h-3 w-3" />
+                        Copy invite link
+                      </button>
+                      <a
+                        href={buildMailtoHref(
+                          deliveryNotice.email,
+                          deliveryNotice.shareUrl,
+                        )}
+                        className="inline-flex items-center gap-1 rounded-lg bg-[#625efd] px-2.5 py-1 text-[11px] font-medium text-white hover:bg-[#514ce8]"
+                      >
+                        <ExternalLink className="h-3 w-3" />
+                        Send via Mail app
+                      </a>
+                    </div>
+                  </>
+                )}
+              </div>
+            </div>
+          </div>
         )}
 
         <div className="mt-6">
@@ -419,6 +571,7 @@ export function ShareModal({
                 typeof window !== "undefined"
                   ? `${window.location.origin}/share/${invite.token}`
                   : "";
+              const resending = busyId === `resend-${invite.id}`;
               return (
                 <li
                   key={invite.id}
@@ -433,12 +586,27 @@ export function ShareModal({
                         {invite.email}
                       </p>
                       <p className="text-[11px] text-[#5B6275]">
-                        Pending sign-in · {invite.role === "EDITOR" ? "Editor" : "Viewer"}
+                        Pending sign-in ·{" "}
+                        {invite.role === "EDITOR" ? "Editor" : "Viewer"}
                       </p>
                     </div>
                   </div>
 
-                  <div className="flex shrink-0 items-center gap-1.5">
+                  <div className="flex shrink-0 items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => void handleResendInvite(invite)}
+                      disabled={resending}
+                      title="Resend invitation email"
+                      aria-label={`Resend invitation email to ${invite.email}`}
+                      className="rounded-lg p-1.5 text-[#5B6275] transition-colors duration-150 hover:bg-[#F7F8FC] hover:text-[#625efd] disabled:opacity-50"
+                    >
+                      {resending ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Send className="h-3.5 w-3.5" />
+                      )}
+                    </button>
                     {inviteUrl && (
                       <button
                         type="button"

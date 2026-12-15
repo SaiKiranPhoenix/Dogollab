@@ -27,7 +27,21 @@ function createPrismaClient(): PrismaClient {
   return new PrismaClient({ adapter });
 }
 
-export const prisma = globalForPrisma.prisma ?? createPrismaClient();
+function hasCurrentModels(client: PrismaClient | undefined): client is PrismaClient {
+  if (!client) {
+    return false;
+  }
+  const record = client as unknown as Record<string, unknown>;
+  return (
+    typeof record.documentInvite !== "undefined" &&
+    typeof record.documentLink !== "undefined" &&
+    typeof record.documentCrdtUpdate !== "undefined"
+  );
+}
+
+export const prisma = hasCurrentModels(globalForPrisma.prisma)
+  ? globalForPrisma.prisma
+  : createPrismaClient();
 
 if (process.env.NODE_ENV !== "production") {
   globalForPrisma.prisma = prisma;

@@ -28,6 +28,7 @@
     "marked": "latest",
     "next": "16.5.2",
     "next-auth": "^5.0.0-beta.32",
+    "nodemailer": "^8.0.11",
     "pg": "latest",
     "react": "19.3.1",
     "react-dom": "19.3.1",
@@ -39,6 +40,7 @@
   "devDependencies": {
     "@tailwindcss/turbopack": "4.3.3",
     "@types/node": "^24",
+    "@types/nodemailer": "^8.0.2",
     "@types/pg": "latest",
     "@types/react": "^19",
     "@types/react-dom": "^19",

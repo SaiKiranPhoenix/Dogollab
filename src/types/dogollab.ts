@@ -68,3 +68,9 @@ export interface RealtimePeer {
   color: string;
   isSelf?: boolean;
 }
+
+export interface EmailDeliveryResult {
+  status: "sent" | "skipped" | "failed";
+  provider?: "resend" | "smtp";
+  reason?: string;
+}
