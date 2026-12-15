@@ -19,46 +19,242 @@ function escapeHtml(value: string): string {
     .replaceAll("'", "&#39;");
 }
 
+function getInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) {
+    return "DG";
+  }
+  if (parts.length === 1) {
+    return parts[0].slice(0, 2).toUpperCase();
+  }
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
 function buildInvitationContent(input: DocumentInviteEmailInput) {
-  const roleLabel =
-    input.role === "EDITOR"
-      ? "Editor (can edit together live)"
-      : "Viewer (read-only access)";
+  const isEditor = input.role === "EDITOR";
+  const roleBadge = isEditor ? "Editor" : "Viewer";
+  const roleSummary = isEditor
+    ? "Editor · Live co-editing enabled"
+    : "Viewer · Read-only live access";
+  const capabilities = isEditor
+    ? [
+        "Co-edit headings, lists, and rich formatting side by side in real time",
+        "See live collaborator cursors and automatic conflict-free merging",
+        "Keep drafting on the go—offline edits sync automatically when reconnected",
+      ]
+    : [
+        "Read the complete formatted document in a distraction-free sheet",
+        "Watch teammate updates stream in live without refreshing",
+        "Revisit anytime from your Shared With Me workspace",
+      ];
+
+  const safeInviter = escapeHtml(input.inviterName);
+  const safeInviterEmail = escapeHtml(input.inviterEmail);
+  const safeRecipientEmail = escapeHtml(input.toEmail);
+  const safeTitle = escapeHtml(input.documentTitle);
+  const safeUrl = escapeHtml(input.actionUrl);
+  const safeInitials = escapeHtml(getInitials(input.inviterName));
+
+  const shortTitle =
+    input.documentTitle.length > 34
+      ? `${input.documentTitle.slice(0, 31).trim()}...`
+      : input.documentTitle;
+  const safeShortTitle = escapeHtml(shortTitle);
+
   const subject = `${input.inviterName} invited you to "${input.documentTitle}" on Dogollab`;
 
   const text = [
-    `${input.inviterName} (${input.inviterEmail}) shared a document with you on Dogollab.`,
+    `DOGOLLAB — COLLABORATIVE INVITATION`,
+    `====================================`,
     "",
-    `Document: ${input.documentTitle}`,
-    `Access: ${roleLabel}`,
+    `${input.inviterName} (${input.inviterEmail}) invited you to collaborate on "${input.documentTitle}".`,
+    `Permission level: ${roleSummary}`,
+    "",
+    "What you can do:",
+    ...capabilities.map((item) => `  - ${item}`),
     "",
     `Open document: ${input.actionUrl}`,
+    "",
+    `Sign in with your Google account (${input.toEmail}) to access this document.`,
   ].join("\n");
 
-  const html = `
-  <div style="background-color:#F7F8FC;padding:32px 16px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#0E152B;">
-    <div style="max-width:520px;margin:0 auto;background:#FFFFFF;border:1px solid #E3E6F0;border-radius:16px;padding:32px;">
-      <p style="margin:0 0 12px;font-size:12px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#625efd;">Dogollab</p>
-      <h1 style="margin:0 0 12px;font-size:20px;line-height:1.35;color:#0E152B;">
-        ${escapeHtml(input.inviterName)} shared a document with you
-      </h1>
-      <p style="margin:0 0 20px;font-size:14px;line-height:1.6;color:#5B6275;">
-        <strong style="color:#0E152B;">${escapeHtml(input.inviterName)}</strong> (${escapeHtml(input.inviterEmail)}) invited you to collaborate on
-        <strong style="color:#0E152B;">${escapeHtml(input.documentTitle)}</strong>.
-      </p>
-      <div style="background:#F7F8FC;border:1px solid #E3E6F0;border-radius:12px;padding:14px 16px;margin-bottom:24px;">
-        <p style="margin:0;font-size:12px;color:#5B6275;">Permission level</p>
-        <p style="margin:4px 0 0;font-size:14px;font-weight:600;color:#0E152B;">${escapeHtml(roleLabel)}</p>
-      </div>
-      <a href="${escapeHtml(input.actionUrl)}" style="display:inline-block;background:#625efd;color:#FFFFFF;text-decoration:none;font-size:14px;font-weight:600;padding:12px 22px;border-radius:10px;">
-        Open in Dogollab
-      </a>
-      <p style="margin:24px 0 0;font-size:12px;line-height:1.5;color:#5B6275;word-break:break-all;">
-        If the button doesn&rsquo;t work, copy this link into your browser:<br/>
-        <a href="${escapeHtml(input.actionUrl)}" style="color:#625efd;">${escapeHtml(input.actionUrl)}</a>
-      </p>
-    </div>
-  </div>`;
+  const badgeColors = isEditor
+    ? "background-color:#EFF6FF;color:#0369A1;border:1px solid #BAE6FD;"
+    : "background-color:#FFFBEB;color:#B45309;border:1px solid #FDE68A;";
+
+  const capabilityRows = capabilities
+    .map(
+      (item) => `
+      <tr>
+        <td valign="top" style="padding:5px 0;width:22px;">
+          <span style="display:inline-block;width:16px;height:16px;line-height:16px;text-align:center;border-radius:999px;background-color:#EEF2FF;color:#625efd;font-size:11px;font-weight:700;">&#10003;</span>
+        </td>
+        <td style="padding:5px 0 5px 8px;font-size:13px;line-height:1.5;color:#475569;">
+          ${escapeHtml(item)}
+        </td>
+      </tr>`,
+    )
+    .join("");
+
+  const html = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>${escapeHtml(subject)}</title>
+</head>
+<body style="margin:0;padding:0;background-color:#F4F5FB;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#0E152B;">
+  <div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;">
+    ${safeInviter} invited you as ${roleBadge} on "${safeTitle}" in Dogollab.
+  </div>
+
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#F4F5FB;padding:36px 14px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:580px;background-color:#FFFFFF;border:1px solid #E3E6F0;border-radius:20px;overflow:hidden;box-shadow:0 20px 50px -24px rgba(98,94,253,0.22);">
+
+          <!-- Top Hero Banner -->
+          <tr>
+            <td style="background-color:#625efd;background-image:linear-gradient(135deg,#625efd 0%,#4F46E5 58%,#0284C7 100%);padding:30px 32px 28px;text-align:left;">
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
+                <tr>
+                  <td>
+                    <span style="display:inline-block;padding:5px 11px;border-radius:999px;background-color:rgba(255,255,255,0.16);border:1px solid rgba(255,255,255,0.28);color:#FFFFFF;font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;">
+                      Dogollab &middot; Workspace Invite
+                    </span>
+                  </td>
+                </tr>
+                <tr>
+                  <td style="padding-top:16px;">
+                    <h1 style="margin:0;font-family:Georgia,'Times New Roman',serif;font-size:30px;font-weight:400;line-height:1.18;letter-spacing:-0.02em;color:#FFFFFF;">
+                      You&rsquo;re invited to <span style="font-style:italic;">write together.</span>
+                    </h1>
+                  </td>
+                </tr>
+                <tr>
+                  <td style="padding-top:10px;">
+                    <p style="margin:0;font-size:14px;line-height:1.55;color:rgba(255,255,255,0.9);">
+                      <strong style="color:#FFFFFF;">${safeInviter}</strong> shared a live document with you.
+                    </p>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+          <!-- Main Card Body -->
+          <tr>
+            <td style="padding:28px 32px 30px;">
+
+              <!-- Inviter Row -->
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin-bottom:20px;">
+                <tr>
+                  <td valign="middle" style="width:44px;">
+                    <div style="width:40px;height:40px;line-height:40px;text-align:center;border-radius:999px;background-color:#EEF2FF;border:1px solid #C7D2FE;color:#625efd;font-size:13px;font-weight:700;">
+                      ${safeInitials}
+                    </div>
+                  </td>
+                  <td valign="middle" style="padding-left:10px;">
+                    <p style="margin:0;font-size:14px;font-weight:600;color:#0E152B;">
+                      ${safeInviter}
+                    </p>
+                    <p style="margin:2px 0 0;font-size:12px;color:#5B6275;">
+                      ${safeInviterEmail}
+                    </p>
+                  </td>
+                  <td valign="middle" align="right">
+                    <span style="display:inline-block;padding:4px 10px;border-radius:999px;font-size:11px;font-weight:600;${badgeColors}">
+                      ${roleBadge}
+                    </span>
+                  </td>
+                </tr>
+              </table>
+
+              <!-- Stylized Mini-Document Preview -->
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#F7F8FC;border:1px solid #E3E6F0;border-radius:14px;padding:16px;margin-bottom:22px;">
+                <tr>
+                  <td>
+                    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#FFFFFF;border:1px solid #E3E6F0;border-radius:10px;padding:16px 18px;">
+                      <tr>
+                        <td>
+                          <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
+                            <tr>
+                              <td>
+                                <span style="display:inline-block;font-size:10px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#625efd;">
+                                  Shared Document
+                                </span>
+                              </td>
+                              <td align="right">
+                                <span style="display:inline-block;padding:2px 8px;border-radius:999px;background-color:#ECFDF5;color:#047857;font-size:10px;font-weight:600;">
+                                  &bull; Live Sync Ready
+                                </span>
+                              </td>
+                            </tr>
+                          </table>
+                          <h2 style="margin:8px 0 12px;font-size:18px;font-weight:700;line-height:1.3;color:#0E152B;">
+                            ${safeTitle}
+                          </h2>
+                          <!-- Clean decorative prose bars -->
+                          <div style="height:7px;width:78%;background-color:#E5E7EB;border-radius:999px;margin-bottom:7px;"></div>
+                          <div style="height:7px;width:54%;background-color:#E0E7FF;border-radius:999px;"></div>
+                        </td>
+                      </tr>
+                    </table>
+                  </td>
+                </tr>
+              </table>
+
+              <!-- Role Capabilities -->
+              <p style="margin:0 0 8px;font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#5B6275;">
+                With ${roleBadge} access you can
+              </p>
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin-bottom:26px;">
+                ${capabilityRows}
+              </table>
+
+              <!-- CTA Button -->
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin-bottom:24px;">
+                <tr>
+                  <td align="left">
+                    <a href="${safeUrl}" style="display:inline-block;background-color:#625efd;color:#FFFFFF;text-decoration:none;font-size:14px;font-weight:600;padding:13px 24px;border-radius:11px;box-shadow:0 8px 20px -6px rgba(98,94,253,0.45);">
+                      Open &ldquo;${safeShortTitle}&rdquo; &rarr;
+                    </a>
+                  </td>
+                </tr>
+              </table>
+
+              <!-- Link & Account Tip -->
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-top:1px solid #F1F5F9;padding-top:18px;">
+                <tr>
+                  <td>
+                    <p style="margin:0 0 6px;font-size:12px;line-height:1.55;color:#5B6275;">
+                      Sign in with <strong style="color:#0E152B;">${safeRecipientEmail}</strong> to jump straight in.
+                    </p>
+                    <p style="margin:0;font-size:11px;line-height:1.5;color:#64748B;word-break:break-all;">
+                      Direct link: <a href="${safeUrl}" style="color:#625efd;text-decoration:underline;">${safeUrl}</a>
+                    </p>
+                  </td>
+                </tr>
+              </table>
+
+            </td>
+          </tr>
+
+          <!-- Footer -->
+          <tr>
+            <td style="background-color:#F7F8FC;border-top:1px solid #E3E6F0;padding:14px 32px;text-align:center;">
+              <p style="margin:0;font-size:11px;color:#5B6275;">
+                Sent via <strong style="color:#0E152B;">Dogollab</strong> &middot; Write together, without the noise.
+              </p>
+            </td>
+          </tr>
+
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
 
   return { subject, text, html };
 }
