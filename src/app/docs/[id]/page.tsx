@@ -3,8 +3,13 @@ import { DocumentEditorClient } from "@/components/DocumentEditorClient";
 import { getCurrentUser } from "@/lib/current-user";
 import { AppError } from "@/lib/http";
 import { serializeDocumentDetail } from "@/lib/serialize";
+import { listDocumentComments } from "@/services/comment.service";
 import { getDocumentForUser } from "@/services/document.service";
-import type { DocumentAccessLevel, DocumentRecord } from "@/types/dogollab";
+import type {
+  DocumentAccessLevel,
+  DocumentCommentRecord,
+  DocumentRecord,
+} from "@/types/dogollab";
 
 export const dynamic = "force-dynamic";
 
@@ -20,6 +25,7 @@ export default async function DocumentPage({
   }
 
   let initialDocument: DocumentRecord | null = null;
+  let initialComments: DocumentCommentRecord[] = [];
   let initialAccessLevel: DocumentAccessLevel = "NONE";
   let initialError: { status: number; message: string } | null = null;
 
@@ -27,6 +33,7 @@ export default async function DocumentPage({
     const result = await getDocumentForUser(id, user.id);
     initialDocument = serializeDocumentDetail(result.document);
     initialAccessLevel = result.accessLevel;
+    initialComments = await listDocumentComments(id, user.id);
   } catch (error) {
     if (error instanceof AppError) {
       initialError = { status: error.status, message: error.message };
@@ -40,6 +47,7 @@ export default async function DocumentPage({
       documentId={id}
       activeUser={user}
       initialDocument={initialDocument}
+      initialComments={initialComments}
       initialAccessLevel={initialAccessLevel}
       initialError={initialError}
     />

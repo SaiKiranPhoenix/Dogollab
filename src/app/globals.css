@@ -215,3 +215,39 @@ body {
   white-space: nowrap;
   box-shadow: 0 2px 6px rgba(14, 21, 43, 0.14);
 }
+
+/* Inline comment highlight & suggestion mode diff marks */
+.dogollab-editor .ProseMirror mark[data-comment-id] {
+  background-color: rgba(251, 191, 36, 0.28);
+  border-bottom: 2px solid #f59e0b;
+  border-radius: 2px;
+  color: inherit;
+  cursor: pointer;
+  padding: 1px 0;
+  transition: background-color 150ms ease-out;
+}
+
+.dogollab-editor .ProseMirror mark[data-comment-id]:hover {
+  background-color: rgba(251, 191, 36, 0.45);
+}
+
+.dogollab-editor .ProseMirror ins[data-suggestion-id] {
+  background-color: rgba(16, 185, 129, 0.14);
+  color: #065f46;
+  text-decoration: underline;
+  text-decoration-color: #10b981;
+  text-underline-offset: 3px;
+  text-decoration-thickness: 2px;
+  border-radius: 2px;
+  padding: 1px 2px;
+}
+
+.dogollab-editor .ProseMirror del[data-suggestion-id] {
+  background-color: rgba(244, 63, 94, 0.12);
+  color: #9f1239;
+  text-decoration: line-through;
+  text-decoration-color: #f43f5e;
+  text-decoration-thickness: 1.5px;
+  border-radius: 2px;
+  padding: 1px 2px;
+}

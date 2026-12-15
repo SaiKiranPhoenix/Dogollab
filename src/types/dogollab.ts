@@ -74,3 +74,38 @@ export interface EmailDeliveryResult {
   provider?: "resend" | "smtp";
   reason?: string;
 }
+
+export type CommentStatus = "OPEN" | "RESOLVED";
+export type CommentKind = "COMMENT" | "SUGGESTION";
+export type SuggestionResolution = "ACCEPTED" | "REJECTED";
+export type EditorMode = "editing" | "suggesting";
+
+export interface DocumentCommentReplyRecord {
+  id: string;
+  commentId: string;
+  authorId: string;
+  body: string;
+  createdAt: string;
+  author: UserSummary;
+}
+
+export interface DocumentCommentRecord {
+  id: string;
+  documentId: string;
+  authorId: string;
+  kind: CommentKind;
+  status: CommentStatus;
+  quote: string;
+  body: string;
+  suggestionId: string | null;
+  insertedText: string | null;
+  deletedText: string | null;
+  resolution: string | null;
+  resolvedById: string | null;
+  resolvedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  author: UserSummary;
+  resolvedBy: UserSummary | null;
+  replies: DocumentCommentReplyRecord[];
+}

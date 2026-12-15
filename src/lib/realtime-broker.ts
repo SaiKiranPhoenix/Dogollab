@@ -35,6 +35,10 @@ export type RealtimeServerEvent =
       type: "permissions-changed";
       linkAccess?: LinkAccess;
       revokedUserId?: string;
+    }
+  | {
+      type: "comments-changed";
+      commentId?: string;
     };
 
 interface AwarenessEntry {

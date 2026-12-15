@@ -1,13 +1,16 @@
 "use client";
 
+import type { Editor } from "@tiptap/core";
 import {
   AlertCircle,
   ArrowLeft,
   Check,
   CheckCircle2,
   Eye,
+  GitPullRequest,
   Link2,
   Loader2,
+  MessageSquareText,
   RefreshCw,
   Share2,
   WifiOff,
@@ -17,13 +20,23 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { countTextStats, getInitials, htmlToPlainText } from "@/lib/format";
 import { DogollabRealtimeProvider } from "@/lib/realtime-client";
+import {
+  applySuggestionDecision,
+  clearCommentHighlight,
+  type SuggestionActivityPayload,
+} from "@/lib/tiptap-collaboration-marks";
 import type {
+  CommentStatus,
   ConnectionStatus,
   DocumentAccessLevel,
+  DocumentCommentRecord,
   DocumentRecord,
+  EditorMode,
   RealtimePeer,
+  SuggestionResolution,
   UserSummary,
 } from "@/types/dogollab";
+import { CommentsSidebar } from "./CommentsSidebar";
 import { NavbarAuth } from "./NavbarAuth";
 import { ShareModal } from "./ShareModal";
 import { TiptapEditor } from "./TiptapEditor";
@@ -33,6 +46,7 @@ interface DocumentEditorClientProps {
   documentId: string;
   activeUser: UserSummary;
   initialDocument: DocumentRecord | null;
+  initialComments: DocumentCommentRecord[];
   initialAccessLevel: DocumentAccessLevel;
   initialError: { status: number; message: string } | null;
 }
@@ -41,12 +55,15 @@ export function DocumentEditorClient({
   documentId,
   activeUser,
   initialDocument,
+  initialComments,
   initialAccessLevel,
   initialError,
 }: DocumentEditorClientProps) {
   const toast = useToast();
 
   const [doc, setDoc] = useState<DocumentRecord | null>(initialDocument);
+  const [comments, setComments] =
+    useState<DocumentCommentRecord[]>(initialComments);
   const [accessLevel, setAccessLevel] =
     useState<DocumentAccessLevel>(initialAccessLevel);
   const [title, setTitle] = useState(initialDocument?.title ?? "");
@@ -67,9 +84,21 @@ export function DocumentEditorClient({
   const [sessionEpoch, setSessionEpoch] = useState(0);
   const [shareOpen, setShareOpen] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
+  const [retryingSync, setRetryingSync] = useState(false);
+
+  const [editorMode, setEditorMode] = useState<EditorMode>("editing");
+  const [commentsOpen, setCommentsOpen] = useState(
+    () => initialComments.some((c) => c.status === "OPEN"),
+  );
+  const [selectedQuote, setSelectedQuote] = useState("");
+  const [activeCommentId, setActiveCommentId] = useState<string | null>(null);
 
   const titleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const suggestionTimersRef = useRef<
+    Map<string, ReturnType<typeof setTimeout>>
+  >(new Map());
   const providerRef = useRef<DogollabRealtimeProvider | null>(null);
+  const editorRef = useRef<Editor | null>(null);
 
   const canEdit = accessLevel === "OWNER" || accessLevel === "EDITOR";
   const initialCanEdit =
@@ -93,6 +122,23 @@ export function DocumentEditorClient({
       setAccessLevel(data.accessLevel);
     } catch {
       // Transient metadata refresh error ignored
+    }
+  }, [documentId]);
+
+  const refreshComments = useCallback(async () => {
+    try {
+      const res = await fetch(`/api/documents/${documentId}/comments`, {
+        cache: "no-store",
+      });
+      if (!res.ok) {
+        return;
+      }
+      const data = (await res.json()) as {
+        comments: DocumentCommentRecord[];
+      };
+      setComments(data.comments);
+    } catch {
+      // Transient comment fetch ignored
     }
   }, [documentId]);
 
@@ -130,6 +176,9 @@ export function DocumentEditorClient({
             void refreshDocumentMetadata();
           }
         },
+        onCommentsChanged: () => {
+          void refreshComments();
+        },
         onResyncRequired: () => {
           setSessionEpoch((prev) => prev + 1);
         },
@@ -142,6 +191,7 @@ export function DocumentEditorClient({
     activeUser,
     initialCanEdit,
     refreshDocumentMetadata,
+    refreshComments,
     toast,
   ]);
 
@@ -161,19 +211,26 @@ export function DocumentEditorClient({
   }, [canEdit]);
 
   useEffect(() => {
+    const timers = suggestionTimersRef.current;
     return () => {
       if (titleTimerRef.current) {
         clearTimeout(titleTimerRef.current);
       }
+      for (const timer of timers.values()) {
+        clearTimeout(timer);
+      }
+      timers.clear();
     };
   }, []);
 
   const handleFullReload = useCallback(async () => {
     setLoading(true);
     try {
-      const docRes = await fetch(`/api/documents/${documentId}`, {
-        cache: "no-store",
-      });
+      const [docRes, commentsRes] = await Promise.all([
+        fetch(`/api/documents/${documentId}`, { cache: "no-store" }),
+        fetch(`/api/documents/${documentId}/comments`, { cache: "no-store" }),
+      ]);
+
       if (!docRes.ok) {
         const payload = (await docRes.json().catch(() => ({}))) as {
           error?: string;
@@ -191,6 +248,13 @@ export function DocumentEditorClient({
         document: DocumentRecord;
         accessLevel: DocumentAccessLevel;
       };
+      if (commentsRes.ok) {
+        const cData = (await commentsRes.json()) as {
+          comments: DocumentCommentRecord[];
+        };
+        setComments(cData.comments);
+      }
+
       setDoc(data.document);
       setAccessLevel(data.accessLevel);
       setTitle(data.document.title);
@@ -200,6 +264,16 @@ export function DocumentEditorClient({
       setLoading(false);
     }
   }, [documentId]);
+
+  const handleRefreshSync = useCallback(async () => {
+    setRetryingSync(true);
+    try {
+      providerRef.current?.retrySync();
+      await Promise.all([refreshDocumentMetadata(), refreshComments()]);
+    } finally {
+      setTimeout(() => setRetryingSync(false), 450);
+    }
+  }, [refreshDocumentMetadata, refreshComments]);
 
   function handleTitleChange(nextTitle: string) {
     setTitle(nextTitle);
@@ -233,6 +307,213 @@ export function DocumentEditorClient({
     }
   }
 
+  function handleRequestComment(quote: string) {
+    setSelectedQuote(quote);
+    setCommentsOpen(true);
+  }
+
+  function handleCommentMarkClicked(commentId: string) {
+    setActiveCommentId(commentId);
+    setCommentsOpen(true);
+  }
+
+  function handleSuggestionTouched(payload: SuggestionActivityPayload) {
+    setCommentsOpen(true);
+    const existingTimer = suggestionTimersRef.current.get(payload.suggestionId);
+    if (existingTimer) {
+      clearTimeout(existingTimer);
+    }
+
+    const timer = setTimeout(() => {
+      suggestionTimersRef.current.delete(payload.suggestionId);
+      const summaryParts: string[] = [];
+      if (payload.deletedText) {
+        summaryParts.push(`Delete "${payload.deletedText}"`);
+      }
+      if (payload.insertedText) {
+        summaryParts.push(`Insert "${payload.insertedText}"`);
+      }
+
+      void fetch(`/api/documents/${documentId}/comments`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          kind: "SUGGESTION",
+          quote: payload.quote,
+          body: summaryParts.join(" · ") || "Suggested edit",
+          suggestionId: payload.suggestionId,
+          insertedText: payload.insertedText,
+          deletedText: payload.deletedText,
+        }),
+      })
+        .then((res) => {
+          if (res.ok) {
+            void refreshComments();
+          }
+        })
+        .catch(() => undefined);
+    }, 450);
+
+    suggestionTimersRef.current.set(payload.suggestionId, timer);
+  }
+
+  async function handleCreateComment(body: string, quote: string) {
+    const response = await fetch(`/api/documents/${documentId}/comments`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        kind: "COMMENT",
+        quote,
+        body,
+      }),
+    });
+
+    const payload = (await response.json().catch(() => ({}))) as {
+      comment?: DocumentCommentRecord;
+      error?: string;
+    };
+
+    if (!response.ok || !payload.comment) {
+      toast.error(payload.error ?? "Failed to post comment.");
+      return;
+    }
+
+    // Anchor inline highlight mark inside CRDT doc if editor has active selection
+    const currentEditor = editorRef.current;
+    if (currentEditor && canEdit && quote) {
+      const { from, to } = currentEditor.state.selection;
+      if (from < to) {
+        currentEditor
+          .chain()
+          .focus()
+          .setMark("commentHighlight", { commentId: payload.comment.id })
+          .run();
+      }
+    }
+
+    setSelectedQuote("");
+    setActiveCommentId(payload.comment.id);
+    await refreshComments();
+    toast.success("Comment added");
+  }
+
+  async function handleReplyComment(commentId: string, body: string) {
+    const response = await fetch(
+      `/api/documents/${documentId}/comments/${commentId}/replies`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ body }),
+      },
+    );
+
+    if (!response.ok) {
+      const payload = (await response.json().catch(() => ({}))) as {
+        error?: string;
+      };
+      toast.error(payload.error ?? "Failed to post reply.");
+      return;
+    }
+
+    await refreshComments();
+  }
+
+  async function handleUpdateCommentStatus(
+    commentId: string,
+    status: CommentStatus,
+  ) {
+    const response = await fetch(
+      `/api/documents/${documentId}/comments/${commentId}`,
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status }),
+      },
+    );
+
+    if (!response.ok) {
+      const payload = (await response.json().catch(() => ({}))) as {
+        error?: string;
+      };
+      toast.error(payload.error ?? "Failed to update thread.");
+      return;
+    }
+
+    if (status === "RESOLVED" && editorRef.current && canEdit) {
+      clearCommentHighlight(editorRef.current, commentId);
+    }
+
+    await refreshComments();
+    toast.success(
+      status === "RESOLVED" ? "Comment resolved" : "Comment reopened",
+    );
+  }
+
+  async function handleDeleteComment(commentId: string) {
+    const response = await fetch(
+      `/api/documents/${documentId}/comments/${commentId}`,
+      { method: "DELETE" },
+    );
+
+    if (!response.ok) {
+      const payload = (await response.json().catch(() => ({}))) as {
+        error?: string;
+      };
+      toast.error(payload.error ?? "Failed to delete thread.");
+      return;
+    }
+
+    if (editorRef.current && canEdit) {
+      clearCommentHighlight(editorRef.current, commentId);
+    }
+
+    await refreshComments();
+    toast.success("Thread deleted");
+  }
+
+  async function handleDecideSuggestion(
+    comment: DocumentCommentRecord,
+    decision: SuggestionResolution,
+  ) {
+    if (!canEdit) {
+      return;
+    }
+
+    if (editorRef.current && comment.suggestionId) {
+      applySuggestionDecision(editorRef.current, comment.suggestionId, decision);
+    }
+
+    const response = await fetch(
+      `/api/documents/${documentId}/comments/${comment.id}`,
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          status: "RESOLVED",
+          resolution: decision,
+        }),
+      },
+    );
+
+    if (!response.ok) {
+      const payload = (await response.json().catch(() => ({}))) as {
+        error?: string;
+      };
+      toast.error(payload.error ?? "Failed to apply suggestion decision.");
+      return;
+    }
+
+    await refreshComments();
+    toast.success(
+      decision === "ACCEPTED" ? "Suggestion accepted" : "Suggestion rejected",
+    );
+  }
+
+  const openThreadCount = useMemo(
+    () => comments.filter((c) => c.status === "OPEN").length,
+    [comments],
+  );
+
   // Deduplicate live peers by userId so multi-tab same-user still reads cleanly
   const uniqueActivePeers = useMemo(() => {
     const byUser = new Map<string, RealtimePeer>();
@@ -248,7 +529,7 @@ export function DocumentEditorClient({
   return (
     <div className="flex min-h-screen flex-col bg-[#F7F8FC] text-[#0E152B]">
       <header className="sticky top-0 z-30 border-b border-[#E3E6F0] bg-white/95 backdrop-blur-xs">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
           <div className="flex min-w-0 flex-1 items-center gap-2.5">
             <Link
               href="/dashboard"
@@ -290,6 +571,13 @@ export function DocumentEditorClient({
                     View only
                   </span>
                 )}
+
+                {canEdit && editorMode === "suggesting" && (
+                  <span className="hidden shrink-0 items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-700 sm:inline-flex">
+                    <GitPullRequest className="h-3 w-3" />
+                    Suggesting
+                  </span>
+                )}
               </div>
             ) : (
               <span className="text-sm font-semibold text-[#0E152B]">
@@ -298,57 +586,75 @@ export function DocumentEditorClient({
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
             {doc && !loadError && (
-              <div
-                aria-live="polite"
-                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors duration-150 ${
-                  connectionStatus === "syncing" ||
-                  connectionStatus === "connecting"
-                    ? "border-[#E3E6F0] bg-[#F7F8FC] text-[#5B6275]"
-                    : connectionStatus === "synced"
-                      ? "border-emerald-200/80 bg-emerald-50/70 text-emerald-700"
-                      : connectionStatus === "offline"
-                        ? "border-amber-200 bg-amber-50 text-amber-700"
-                        : "border-red-200 bg-red-50 text-red-700"
-                }`}
-              >
-                {(connectionStatus === "syncing" ||
-                  connectionStatus === "connecting") && (
-                  <>
-                    <Loader2 className="h-3 w-3 animate-spin" />
-                    {connectionStatus === "connecting"
-                      ? "Connecting..."
-                      : "Syncing..."}
-                  </>
-                )}
-                {connectionStatus === "synced" && (
-                  <>
-                    <CheckCircle2 className="h-3 w-3" />
-                    Live · Synced
-                  </>
-                )}
-                {connectionStatus === "offline" && (
-                  <>
-                    <WifiOff className="h-3 w-3" />
-                    Offline · Saved locally
-                  </>
-                )}
+              <div className="flex items-center gap-1.5">
+                <div
+                  aria-live="polite"
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors duration-150 ${
+                    connectionStatus === "syncing" ||
+                    connectionStatus === "connecting"
+                      ? "border-[#E3E6F0] bg-[#F7F8FC] text-[#5B6275]"
+                      : connectionStatus === "synced"
+                        ? "border-emerald-200/80 bg-emerald-50/70 text-emerald-700"
+                        : connectionStatus === "offline"
+                          ? "border-amber-200 bg-amber-50 text-amber-700"
+                          : "border-red-200 bg-red-50 text-red-700"
+                  }`}
+                >
+                  {(connectionStatus === "syncing" ||
+                    connectionStatus === "connecting") && (
+                    <>
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                      {connectionStatus === "connecting"
+                        ? "Connecting..."
+                        : "Syncing..."}
+                    </>
+                  )}
+                  {connectionStatus === "synced" && (
+                    <>
+                      <CheckCircle2 className="h-3 w-3" />
+                      Live · Synced
+                    </>
+                  )}
+                  {connectionStatus === "offline" && (
+                    <>
+                      <WifiOff className="h-3 w-3" />
+                      Offline · Saved locally
+                    </>
+                  )}
+                  {(connectionStatus === "error" ||
+                    connectionStatus === "revoked") && (
+                    <>
+                      <AlertCircle className="h-3 w-3" />
+                      {connectionStatus === "revoked"
+                        ? "Access revoked"
+                        : "Sync failed"}
+                    </>
+                  )}
+                </div>
+
                 {(connectionStatus === "error" ||
-                  connectionStatus === "revoked") && (
-                  <>
-                    <AlertCircle className="h-3 w-3" />
-                    {connectionStatus === "revoked"
-                      ? "Access revoked"
-                      : "Reconnecting"}
-                  </>
+                  connectionStatus === "offline") && (
+                  <button
+                    type="button"
+                    onClick={() => void handleRefreshSync()}
+                    disabled={retryingSync}
+                    title="Retry live sync connection"
+                    className="inline-flex items-center gap-1 rounded-full border border-red-200 bg-white px-2.5 py-1 text-xs font-medium text-red-700 transition-colors duration-150 hover:bg-red-50 disabled:opacity-50"
+                  >
+                    <RefreshCw
+                      className={`h-3 w-3 ${retryingSync ? "animate-spin" : ""}`}
+                    />
+                    Refresh
+                  </button>
                 )}
               </div>
             )}
 
             {doc && !loadError && uniqueActivePeers.length > 0 && (
               <div
-                className="hidden items-center gap-1.5 rounded-full border border-[#E3E6F0] bg-[#F7F8FC] px-2 py-1 md:flex"
+                className="hidden items-center gap-1.5 rounded-full border border-[#E3E6F0] bg-[#F7F8FC] px-2 py-1 lg:flex"
                 title={uniqueActivePeers
                   .map((p) => `${p.name}${p.isSelf ? " (You)" : " · Active"}`)
                   .join(", ")}
@@ -376,6 +682,27 @@ export function DocumentEditorClient({
                   {uniqueActivePeers.length} live
                 </span>
               </div>
+            )}
+
+            {doc && !loadError && (
+              <button
+                type="button"
+                onClick={() => setCommentsOpen((prev) => !prev)}
+                aria-pressed={commentsOpen}
+                className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[13px] font-medium transition-colors duration-150 ${
+                  commentsOpen
+                    ? "border-[#625efd]/35 bg-[#625efd]/10 text-[#625efd]"
+                    : "border-[#E3E6F0] bg-white text-[#0E152B] hover:border-[#625efd]/40 hover:text-[#625efd]"
+                }`}
+              >
+                <MessageSquareText className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Comments</span>
+                {openThreadCount > 0 && (
+                  <span className="rounded-full bg-[#625efd] px-1.5 py-0.2 text-[10px] font-semibold text-white">
+                    {openThreadCount}
+                  </span>
+                )}
+              </button>
             )}
 
             {doc && !loadError && accessLevel !== "OWNER" && (
@@ -409,66 +736,136 @@ export function DocumentEditorClient({
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-3xl flex-1 px-4 py-8 sm:px-6">
-        {connectionStatus === "offline" && !loadError && (
-          <div
-            role="status"
-            className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs text-amber-900"
-          >
-            <div className="flex items-center gap-2">
-              <WifiOff className="h-4 w-4 shrink-0 text-amber-600" />
-              <span>
-                You are offline. Keep editing—changes will merge automatically
-                when connection returns.
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={() => void handleFullReload()}
-              className="inline-flex items-center gap-1 rounded-lg bg-amber-900 px-2.5 py-1 font-medium text-white hover:bg-amber-800"
-            >
-              <RefreshCw className="h-3 w-3" />
-              Retry
-            </button>
-          </div>
-        )}
+      <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-8 sm:px-6">
+        <div className="flex flex-col items-start justify-center gap-6 lg:flex-row">
+          <div className="w-full max-w-3xl min-w-0 flex-1">
+            {connectionStatus === "error" && !loadError && (
+              <div
+                role="alert"
+                className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-xs text-red-900"
+              >
+                <div className="flex items-center gap-2">
+                  <AlertCircle className="h-4 w-4 shrink-0 text-red-600" />
+                  <span>
+                    Live sync failed to connect. Your recent edits are preserved
+                    locally—refresh to reconnect and merge.
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void handleRefreshSync()}
+                    disabled={retryingSync}
+                    className="inline-flex items-center gap-1 rounded-lg bg-red-700 px-3 py-1 font-medium text-white transition-colors hover:bg-red-800 disabled:opacity-50"
+                  >
+                    <RefreshCw
+                      className={`h-3 w-3 ${retryingSync ? "animate-spin" : ""}`}
+                    />
+                    Refresh sync
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleFullReload()}
+                    className="inline-flex items-center gap-1 rounded-lg border border-red-300 bg-white px-2.5 py-1 font-medium text-red-800 transition-colors hover:bg-red-100"
+                  >
+                    Reload page data
+                  </button>
+                </div>
+              </div>
+            )}
 
-        {loading ? (
-          <div className="rounded-2xl border border-[#E3E6F0] bg-white p-10">
-            <div className="h-6 w-56 animate-pulse rounded bg-neutral-100" />
-            <div className="mt-6 h-4 w-full animate-pulse rounded bg-neutral-100" />
-            <div className="mt-3 h-4 w-4/5 animate-pulse rounded bg-neutral-100" />
-            <div className="mt-3 h-4 w-2/3 animate-pulse rounded bg-neutral-100" />
+            {connectionStatus === "offline" && !loadError && (
+              <div
+                role="status"
+                className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs text-amber-900"
+              >
+                <div className="flex items-center gap-2">
+                  <WifiOff className="h-4 w-4 shrink-0 text-amber-600" />
+                  <span>
+                    You are offline. Keep editing—changes will merge
+                    automatically when connection returns.
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void handleRefreshSync()}
+                  disabled={retryingSync}
+                  className="inline-flex items-center gap-1 rounded-lg bg-amber-900 px-2.5 py-1 font-medium text-white hover:bg-amber-800 disabled:opacity-50"
+                >
+                  <RefreshCw
+                    className={`h-3 w-3 ${retryingSync ? "animate-spin" : ""}`}
+                  />
+                  Refresh
+                </button>
+              </div>
+            )}
+
+            {loading ? (
+              <div className="rounded-2xl border border-[#E3E6F0] bg-white p-10">
+                <div className="h-6 w-56 animate-pulse rounded bg-neutral-100" />
+                <div className="mt-6 h-4 w-full animate-pulse rounded bg-neutral-100" />
+                <div className="mt-3 h-4 w-4/5 animate-pulse rounded bg-neutral-100" />
+                <div className="mt-3 h-4 w-2/3 animate-pulse rounded bg-neutral-100" />
+              </div>
+            ) : loadError ? (
+              <div className="rounded-2xl border border-[#E3E6F0] bg-white p-10 text-center">
+                <AlertCircle className="mx-auto h-9 w-9 text-amber-500" />
+                <h2 className="mt-3 text-base font-semibold text-[#0E152B]">
+                  {loadError.status === 403
+                    ? "Access Restricted"
+                    : "Document Unavailable"}
+                </h2>
+                <p className="mt-1 text-sm text-[#5B6275]">
+                  {loadError.message}
+                </p>
+                <Link
+                  href="/dashboard"
+                  className="mt-5 inline-flex items-center gap-1.5 rounded-lg bg-[#625efd] px-4 py-2 text-sm font-medium text-white transition-colors duration-150 hover:bg-[#514ce8]"
+                >
+                  <ArrowLeft className="h-4 w-4" />
+                  Back to documents
+                </Link>
+              </div>
+            ) : doc && provider ? (
+              <TiptapEditor
+                provider={provider}
+                editable={canEdit}
+                editorMode={editorMode}
+                onEditorModeChange={setEditorMode}
+                seedHtml={seedHtml}
+                onSeedCompleted={() => setSeedHtml(null)}
+                onStatsChange={setStats}
+                onRegisterHtmlGetter={(getter) => {
+                  provider.setHtmlGetter(getter);
+                }}
+                onEditorReady={(editorInstance) => {
+                  editorRef.current = editorInstance;
+                }}
+                onRequestComment={handleRequestComment}
+                onCommentMarkClicked={handleCommentMarkClicked}
+                onSuggestionTouched={handleSuggestionTouched}
+              />
+            ) : null}
           </div>
-        ) : loadError ? (
-          <div className="rounded-2xl border border-[#E3E6F0] bg-white p-10 text-center">
-            <AlertCircle className="mx-auto h-9 w-9 text-amber-500" />
-            <h2 className="mt-3 text-base font-semibold text-[#0E152B]">
-              {loadError.status === 403
-                ? "Access Restricted"
-                : "Document Unavailable"}
-            </h2>
-            <p className="mt-1 text-sm text-[#5B6275]">{loadError.message}</p>
-            <Link
-              href="/dashboard"
-              className="mt-5 inline-flex items-center gap-1.5 rounded-lg bg-[#625efd] px-4 py-2 text-sm font-medium text-white transition-colors duration-150 hover:bg-[#514ce8]"
-            >
-              <ArrowLeft className="h-4 w-4" />
-              Back to documents
-            </Link>
-          </div>
-        ) : doc && provider ? (
-          <TiptapEditor
-            provider={provider}
-            editable={canEdit}
-            seedHtml={seedHtml}
-            onSeedCompleted={() => setSeedHtml(null)}
-            onStatsChange={setStats}
-            onRegisterHtmlGetter={(getter) => {
-              provider.setHtmlGetter(getter);
-            }}
-          />
-        ) : null}
+
+          {doc && !loading && !loadError && (
+            <CommentsSidebar
+              open={commentsOpen}
+              comments={comments}
+              activeUser={activeUser}
+              canEdit={canEdit}
+              selectedQuote={selectedQuote}
+              activeCommentId={activeCommentId}
+              onClose={() => setCommentsOpen(false)}
+              onClearQuote={() => setSelectedQuote("")}
+              onCreateComment={handleCreateComment}
+              onReplyComment={handleReplyComment}
+              onUpdateStatus={handleUpdateCommentStatus}
+              onDeleteComment={handleDeleteComment}
+              onDecideSuggestion={handleDecideSuggestion}
+            />
+          )}
+        </div>
       </main>
 
       {doc && !loading && !loadError && (

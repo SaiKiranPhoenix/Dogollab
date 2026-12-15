@@ -57,6 +57,33 @@ export const updateProfileSchema = z.object({
     .max(80, "Display name must be 80 characters or fewer"),
 });
 
+export const createCommentSchema = z.object({
+  kind: z.enum(["COMMENT", "SUGGESTION"]).default("COMMENT"),
+  quote: z.string().trim().max(500).default(""),
+  body: z.string().trim().min(1, "Comment cannot be empty").max(2000),
+  suggestionId: z.string().trim().min(1).max(120).optional(),
+  insertedText: z.string().max(1000).optional(),
+  deletedText: z.string().max(1000).optional(),
+});
+
+export const createReplySchema = z.object({
+  body: z.string().trim().min(1, "Reply cannot be empty").max(2000),
+});
+
+export const updateCommentSchema = z
+  .object({
+    status: z.enum(["OPEN", "RESOLVED"]).optional(),
+    resolution: z.enum(["ACCEPTED", "REJECTED"]).optional(),
+    body: z.string().trim().min(1).max(2000).optional(),
+  })
+  .refine(
+    (data) =>
+      data.status !== undefined ||
+      data.resolution !== undefined ||
+      data.body !== undefined,
+    { message: "Provide status, resolution, or updated body" },
+  );
+
 export const realtimePostSchema = z.discriminatedUnion("action", [
   z.object({
     action: z.literal("seed"),
