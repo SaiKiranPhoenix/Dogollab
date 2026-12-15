@@ -26,17 +26,17 @@ vi.mock("@/services/document.service", () => ({
   getDocumentPermissionsOrThrow: getDocumentPermissionsOrThrowMock,
 }));
 
-describe("comment and suggestion service", () => {
+describe("comment and suggestion service RBAC", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     prismaMock.$transaction.mockImplementation(async (ops: unknown) => ops);
   });
 
-  it("allows viewers to post comments and broadcasts comments-changed in realtime", async () => {
+  it("allows commenters to post comments and broadcasts comments-changed in realtime", async () => {
     getDocumentPermissionsOrThrowMock.mockResolvedValue({
       id: "doc-1",
       ownerId: "user-alice",
-      shares: [{ id: "sh-1", userId: "user-viewer", role: "VIEWER" }],
+      shares: [{ id: "sh-1", userId: "user-commenter", role: "COMMENTER" }],
       shareLink: null,
     });
 
@@ -44,7 +44,7 @@ describe("comment and suggestion service", () => {
     prismaMock.documentComment.create.mockResolvedValue({
       id: "com-1",
       documentId: "doc-1",
-      authorId: "user-viewer",
+      authorId: "user-commenter",
       kind: "COMMENT",
       status: "OPEN",
       quote: "Quarterly goals",
@@ -58,7 +58,7 @@ describe("comment and suggestion service", () => {
       createdAt: now,
       updatedAt: now,
       author: {
-        id: "user-viewer",
+        id: "user-commenter",
         name: "Charlie",
         email: "charlie@company.com",
       },
@@ -72,7 +72,7 @@ describe("comment and suggestion service", () => {
     });
 
     const { createDocumentComment } = await import("@/services/comment.service");
-    const created = await createDocumentComment("doc-1", "user-viewer", {
+    const created = await createDocumentComment("doc-1", "user-commenter", {
       kind: "COMMENT",
       quote: "Quarterly goals",
       body: "Can we clarify Q2 targets?",
@@ -84,24 +84,35 @@ describe("comment and suggestion service", () => {
     expect(events).toContain("comments-changed");
   });
 
-  it("blocks viewers from creating inline suggestions or accepting/rejecting suggestions", async () => {
+  it("blocks viewers from commenting and blocks suggesters from accepting suggestions", async () => {
     getDocumentPermissionsOrThrowMock.mockResolvedValue({
       id: "doc-1",
       ownerId: "user-alice",
-      shares: [{ id: "sh-1", userId: "user-viewer", role: "VIEWER" }],
+      shares: [
+        { id: "sh-1", userId: "user-viewer", role: "VIEWER" },
+        { id: "sh-2", userId: "user-suggester", role: "SUGGESTER" },
+      ],
       shareLink: null,
     });
 
     prismaMock.documentComment.findUnique.mockResolvedValue({
       id: "sug-com-1",
       documentId: "doc-1",
-      authorId: "user-alice",
+      authorId: "user-suggester",
       kind: "SUGGESTION",
     });
 
     const { createDocumentComment, updateDocumentComment } = await import(
       "@/services/comment.service"
     );
+
+    await expect(
+      createDocumentComment("doc-1", "user-viewer", {
+        kind: "COMMENT",
+        quote: "Hello",
+        body: "Nice",
+      }),
+    ).rejects.toMatchObject({ status: 403 });
 
     await expect(
       createDocumentComment("doc-1", "user-viewer", {
@@ -113,18 +124,18 @@ describe("comment and suggestion service", () => {
     ).rejects.toMatchObject({ status: 403 });
 
     await expect(
-      updateDocumentComment("doc-1", "sug-com-1", "user-viewer", {
+      updateDocumentComment("doc-1", "sug-com-1", "user-suggester", {
         status: "RESOLVED",
         resolution: "ACCEPTED",
       }),
     ).rejects.toMatchObject({ status: 403 });
   });
 
-  it("upserts active suggestion threads rather than creating duplicates per keystroke", async () => {
+  it("allows suggesters to upsert active suggestion threads cleanly", async () => {
     getDocumentPermissionsOrThrowMock.mockResolvedValue({
       id: "doc-1",
       ownerId: "user-alice",
-      shares: [{ id: "sh-1", userId: "user-bob", role: "EDITOR" }],
+      shares: [{ id: "sh-1", userId: "user-suggester", role: "SUGGESTER" }],
       shareLink: null,
     });
 
@@ -133,7 +144,7 @@ describe("comment and suggestion service", () => {
     prismaMock.documentComment.update.mockResolvedValue({
       id: "sug-thread-1",
       documentId: "doc-1",
-      authorId: "user-bob",
+      authorId: "user-suggester",
       kind: "SUGGESTION",
       status: "OPEN",
       quote: "Updated phrasing",
@@ -146,13 +157,13 @@ describe("comment and suggestion service", () => {
       resolvedAt: null,
       createdAt: now,
       updatedAt: now,
-      author: { id: "user-bob", name: "Bob", email: "bob@company.com" },
+      author: { id: "user-suggester", name: "Bob", email: "bob@company.com" },
       resolvedBy: null,
       replies: [],
     });
 
     const { createDocumentComment } = await import("@/services/comment.service");
-    const updated = await createDocumentComment("doc-1", "user-bob", {
+    const updated = await createDocumentComment("doc-1", "user-suggester", {
       kind: "SUGGESTION",
       quote: "Updated phrasing",
       body: 'Insert "Updated phrasing"',

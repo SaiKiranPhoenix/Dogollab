@@ -15,6 +15,8 @@ interface RawShare {
   documentId: string;
   userId: string;
   role: ShareRole;
+  allowExport: boolean;
+  expiresAt: Date | null;
   createdAt: Date;
   user: UserSummary;
 }
@@ -24,6 +26,8 @@ interface RawInvite {
   documentId: string;
   email: string;
   role: ShareRole;
+  allowExport: boolean;
+  expiresAt: Date | null;
   token: string;
   createdAt: Date;
 }
@@ -53,6 +57,7 @@ interface RawDocumentDetail extends RawDocumentSummary {
 function serializeShare(share: RawShare): DocumentShareRecord {
   return {
     ...share,
+    expiresAt: share.expiresAt ? share.expiresAt.toISOString() : null,
     createdAt: share.createdAt.toISOString(),
   };
 }
@@ -60,6 +65,7 @@ function serializeShare(share: RawShare): DocumentShareRecord {
 function serializeInvite(invite: RawInvite): DocumentInviteRecord {
   return {
     ...invite,
+    expiresAt: invite.expiresAt ? invite.expiresAt.toISOString() : null,
     createdAt: invite.createdAt.toISOString(),
   };
 }

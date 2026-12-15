@@ -6,6 +6,7 @@ import {
   sanitizeDownloadFilename,
 } from "@/lib/export";
 import { errorResponse } from "@/lib/http";
+import { canExportDocument } from "@/lib/permissions";
 import { getDocumentForUser } from "@/services/document.service";
 
 export const dynamic = "force-dynamic";
@@ -25,6 +26,12 @@ export async function GET(
       request.nextUrl.searchParams.get("format") === "html" ? "html" : "md";
 
     const { document } = await getDocumentForUser(id, user.id);
+    if (!canExportDocument(document, user.id)) {
+      return NextResponse.json(
+        { error: "Exporting is disabled for your collaborator permissions" },
+        { status: 403 },
+      );
+    }
 
     if (format === "html") {
       const htmlContent = buildStandaloneHtml(document.title, document.content);

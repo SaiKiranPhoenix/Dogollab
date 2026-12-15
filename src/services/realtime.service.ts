@@ -4,7 +4,8 @@ import { AppError } from "@/lib/http";
 import {
   canEditDocument,
   canReadDocument,
-  getUserDocumentAccess,
+  canWriteCrdtDocument,
+  resolveDocumentCapabilities,
 } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import { realtimeBroker } from "@/lib/realtime-broker";
@@ -46,7 +47,14 @@ export async function getRealtimeBootstrap(documentId: string, userId: string) {
       ownerId: true,
       yjsState: true,
       yjsCompactedSeq: true,
-      shares: { select: { userId: true, role: true } },
+      shares: {
+        select: {
+          userId: true,
+          role: true,
+          allowExport: true,
+          expiresAt: true,
+        },
+      },
       shareLink: { select: { access: true } },
     },
   });
@@ -55,8 +63,8 @@ export async function getRealtimeBootstrap(documentId: string, userId: string) {
     throw new AppError("Document not found", 404);
   }
 
-  const accessLevel = getUserDocumentAccess(document, userId);
-  if (accessLevel === "NONE") {
+  const capabilities = resolveDocumentCapabilities(document, userId);
+  if (!capabilities.canRead) {
     throw new AppError(
       "You do not have permission to access this document",
       403,
@@ -100,7 +108,8 @@ export async function getRealtimeBootstrap(documentId: string, userId: string) {
     htmlFallback: needsSeed ? document.content : undefined,
     title: document.title,
     version: document.version,
-    accessLevel,
+    accessLevel: capabilities.accessLevel,
+    capabilities,
     linkAccess: document.shareLink?.access ?? "RESTRICTED",
     activeAwareness: realtimeBroker.getActiveAwareness(documentId),
   };
@@ -114,7 +123,7 @@ export async function seedDocumentCrdtIfEmpty(
   htmlSnapshot?: string,
 ) {
   const existing = await getDocumentPermissionsOrThrow(documentId);
-  if (!canEditDocument(existing, userId)) {
+  if (!canWriteCrdtDocument(existing, userId)) {
     throw new AppError("View-only collaborators cannot initialize editing", 403);
   }
 
@@ -223,8 +232,11 @@ export async function appendDocumentCrdtUpdate(
   htmlSnapshot?: string,
 ) {
   const existing = await getDocumentPermissionsOrThrow(documentId);
-  if (!canEditDocument(existing, userId)) {
-    throw new AppError("View-only collaborators cannot edit this document", 403);
+  if (!canWriteCrdtDocument(existing, userId)) {
+    throw new AppError(
+      "Collaborators without edit or suggest access cannot modify content",
+      403,
+    );
   }
 
   const bytes = base64ToUint8Array(updateBase64);

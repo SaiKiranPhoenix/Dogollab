@@ -4,7 +4,9 @@ import {
   AlertCircle,
   Check,
   CheckCircle2,
+  Clock,
   Copy,
+  Download,
   ExternalLink,
   Globe,
   Link2,
@@ -18,7 +20,8 @@ import {
   X,
 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { getInitials } from "@/lib/format";
+import { formatRelativeTime, getInitials } from "@/lib/format";
+import { formatRoleLabel } from "@/lib/permissions";
 import type {
   DocumentInviteRecord,
   DocumentLinkRecord,
@@ -48,6 +51,37 @@ interface DeliveryNotice {
   result: EmailDeliveryResult;
 }
 
+type ExpiryPreset = "never" | "24h" | "7d" | "30d";
+
+const ROLE_OPTIONS: Array<{ value: ShareRole; label: string; desc: string }> = [
+  { value: "ADMIN", label: "Admin", desc: "Co-edit, manage shares & links" },
+  { value: "EDITOR", label: "Editor", desc: "Co-edit & decide suggestions" },
+  {
+    value: "SUGGESTER",
+    label: "Suggester",
+    desc: "Propose tracked changes & comment",
+  },
+  { value: "COMMENTER", label: "Commenter", desc: "Read & post comments" },
+  { value: "VIEWER", label: "Viewer", desc: "Strict read-only access" },
+];
+
+const LINK_ACCESS_DESCRIPTIONS: Record<LinkAccess, string> = {
+  RESTRICTED: "Only invited collaborators can open the link",
+  LINK_VIEW: "Anyone signed in with the link has read-only access",
+  LINK_COMMENT: "Anyone signed in with the link can read and comment",
+  LINK_SUGGEST: "Anyone signed in with the link can suggest tracked edits",
+  LINK_EDIT: "Anyone signed in with the link can edit live",
+};
+
+function resolveExpiryIso(preset: ExpiryPreset): string | null {
+  if (preset === "never") {
+    return null;
+  }
+  const hours =
+    preset === "24h" ? 24 : preset === "7d" ? 24 * 7 : 24 * 30;
+  return new Date(Date.now() + hours * 3_600_000).toISOString();
+}
+
 export function ShareModal({
   open,
   documentId,
@@ -63,11 +97,14 @@ export function ShareModal({
 
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<ShareRole>("EDITOR");
+  const [allowExport, setAllowExport] = useState(true);
+  const [expiryPreset, setExpiryPreset] = useState<ExpiryPreset>("never");
   const [submitting, setSubmitting] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [linkBusy, setLinkBusy] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [renderedAt] = useState(() => Date.now());
   const [deliveryNotice, setDeliveryNotice] = useState<DeliveryNotice | null>(
     null,
   );
@@ -100,7 +137,7 @@ export function ShareModal({
       `${owner.name} invited you to "${documentTitle}" on Dogollab`,
     );
     const body = encodeURIComponent(
-      `Hi,\n\nI shared "${documentTitle}" with you on Dogollab so we can collaborate together.\n\nOpen document: ${targetUrl}\n`,
+      `Hi,\n\nI shared "${documentTitle}" (${formatRoleLabel(role)}) with you on Dogollab so we can collaborate together.\n\nOpen document: ${targetUrl}\n`,
     );
     return `mailto:${encodeURIComponent(targetEmail)}?subject=${subject}&body=${body}`;
   }
@@ -133,7 +170,12 @@ export function ShareModal({
       const response = await fetch(`/api/documents/${documentId}/share`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: trimmedEmail, role }),
+        body: JSON.stringify({
+          email: trimmedEmail,
+          role,
+          allowExport,
+          expiresAt: resolveExpiryIso(expiryPreset),
+        }),
       });
 
       const payload = (await response.json().catch(() => ({}))) as {
@@ -232,13 +274,10 @@ export function ShareModal({
     }
   }
 
-  async function handleRoleChange(
+  async function handleShareUpdate(
     share: DocumentShareRecord,
-    nextRole: ShareRole,
+    patch: { role?: ShareRole; allowExport?: boolean },
   ) {
-    if (nextRole === share.role) {
-      return;
-    }
     setBusyId(share.id);
     setError(null);
     try {
@@ -247,22 +286,32 @@ export function ShareModal({
         {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ role: nextRole }),
+          body: JSON.stringify(patch),
         },
       );
       const payload = (await response.json().catch(() => ({}))) as {
         error?: string;
       };
       if (!response.ok) {
-        const msg = payload.error ?? "Failed to update role.";
+        const msg = payload.error ?? "Failed to update permissions.";
         setError(msg);
         toast.error(msg);
         return;
       }
       await onSharesChanged();
-      toast.success(`Updated ${share.user.name} to ${nextRole.toLowerCase()}`);
+      if (patch.role) {
+        toast.success(
+          `Updated ${share.user.name} to ${formatRoleLabel(patch.role)}`,
+        );
+      } else if (patch.allowExport !== undefined) {
+        toast.success(
+          patch.allowExport
+            ? `Enabled exports for ${share.user.name}`
+            : `Disabled exports for ${share.user.name}`,
+        );
+      }
     } catch {
-      toast.error("Network error while updating role.");
+      toast.error("Network error while updating permissions.");
     } finally {
       setBusyId(null);
     }
@@ -353,25 +402,27 @@ export function ShareModal({
     }
   }
 
+  const selectedRoleInfo = ROLE_OPTIONS.find((r) => r.value === role);
+
   return (
     <div
       data-lenis-prevent
-      className="animate-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4 backdrop-blur-[2px]"
+      className="no-print animate-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4 backdrop-blur-[2px]"
       role="dialog"
       aria-modal="true"
       aria-labelledby="share-modal-title"
     >
-      <div className="animate-modal-in max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-[#E3E6F0] bg-white p-6 shadow-lg">
+      <div className="animate-modal-in max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-[#E3E6F0] bg-white p-6 shadow-lg">
         <div className="flex items-start justify-between gap-4">
           <div>
             <h2
               id="share-modal-title"
               className="text-base font-semibold text-[#0E152B]"
             >
-              Share Document
+              Share &amp; Access Control
             </h2>
             <p className="mt-1 text-sm text-[#5B6275]">
-              Invite teammates by email or configure share link access.
+              Assign granular roles, expiration windows, and export policies.
             </p>
           </div>
           <button
@@ -384,40 +435,83 @@ export function ShareModal({
           </button>
         </div>
 
-        <form onSubmit={handleInviteSubmit} className="mt-5 flex flex-wrap gap-2">
-          <input
-            type="email"
-            aria-label="Collaborator email address"
-            placeholder="teammate@company.com"
-            value={email}
-            onChange={(event) => setEmail(event.target.value)}
-            disabled={submitting}
-            className="min-w-44 flex-1 rounded-lg border border-[#E3E6F0] bg-white px-3 py-2 text-sm text-[#0E152B] placeholder:text-[#9CA3AF] transition-colors duration-150 focus:border-[#625efd] focus:outline-none focus:ring-2 focus:ring-[#625efd]/20"
-          />
+        <form onSubmit={handleInviteSubmit} className="mt-5 space-y-3">
+          <div className="flex flex-wrap gap-2">
+            <input
+              type="email"
+              aria-label="Collaborator email address"
+              placeholder="teammate@company.com"
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+              disabled={submitting}
+              className="min-w-44 flex-1 rounded-lg border border-[#E3E6F0] bg-white px-3 py-2 text-sm text-[#0E152B] placeholder:text-[#9CA3AF] transition-colors duration-150 focus:border-[#625efd] focus:outline-none focus:ring-2 focus:ring-[#625efd]/20"
+            />
 
-          <select
-            aria-label="Select role"
-            value={role}
-            onChange={(event) => setRole(event.target.value as ShareRole)}
-            disabled={submitting}
-            className="rounded-lg border border-[#E3E6F0] bg-white px-3 py-2 text-sm text-[#0E152B] transition-colors duration-150 focus:border-[#625efd] focus:outline-none focus:ring-2 focus:ring-[#625efd]/20"
-          >
-            <option value="EDITOR">Editor</option>
-            <option value="VIEWER">Viewer</option>
-          </select>
+            <select
+              aria-label="Select role"
+              value={role}
+              onChange={(event) => setRole(event.target.value as ShareRole)}
+              disabled={submitting}
+              className="rounded-lg border border-[#E3E6F0] bg-white px-3 py-2 text-sm text-[#0E152B] transition-colors duration-150 focus:border-[#625efd] focus:outline-none focus:ring-2 focus:ring-[#625efd]/20"
+            >
+              {ROLE_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
 
-          <button
-            type="submit"
-            disabled={submitting || !email.trim()}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[#625efd] px-3.5 py-2 text-sm font-medium text-white shadow-xs shadow-[#625efd]/25 transition-colors duration-150 hover:bg-[#514ce8] disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {submitting ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <MailPlus className="h-4 w-4" />
-            )}
-            Invite
-          </button>
+            <button
+              type="submit"
+              disabled={submitting || !email.trim()}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#625efd] px-3.5 py-2 text-sm font-medium text-white shadow-xs shadow-[#625efd]/25 transition-colors duration-150 hover:bg-[#514ce8] disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {submitting ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <MailPlus className="h-4 w-4" />
+              )}
+              Invite
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E3E6F0] bg-[#F7F8FC] px-3.5 py-2 text-xs">
+            <span className="text-[#5B6275]">
+              <strong className="text-[#0E152B]">
+                {selectedRoleInfo?.label}:
+              </strong>{" "}
+              {selectedRoleInfo?.desc}
+            </span>
+
+            <div className="flex flex-wrap items-center gap-3">
+              <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] font-medium text-[#0E152B]">
+                <input
+                  type="checkbox"
+                  checked={allowExport}
+                  onChange={(e) => setAllowExport(e.target.checked)}
+                  className="h-3.5 w-3.5 rounded border-[#CBD2E6] text-[#625efd] focus:ring-[#625efd]"
+                />
+                Allow export
+              </label>
+
+              <div className="inline-flex items-center gap-1">
+                <Clock className="h-3 w-3 text-[#5B6275]" />
+                <select
+                  aria-label="Access expiration"
+                  value={expiryPreset}
+                  onChange={(e) =>
+                    setExpiryPreset(e.target.value as ExpiryPreset)
+                  }
+                  className="rounded-md border border-[#E3E6F0] bg-white px-2 py-0.5 text-[11px] font-medium text-[#0E152B] focus:border-[#625efd] focus:outline-none"
+                >
+                  <option value="never">No expiry</option>
+                  <option value="24h">Expires in 24h</option>
+                  <option value="7d">Expires in 7d</option>
+                  <option value="30d">Expires in 30d</option>
+                </select>
+              </div>
+            </div>
+          </div>
         </form>
 
         {error && (
@@ -514,57 +608,101 @@ export function ShareModal({
               </span>
             </li>
 
-            {shares.map((share) => (
-              <li
-                key={share.id}
-                className="flex items-center justify-between gap-3 bg-white px-3.5 py-2.5"
-              >
-                <div className="flex min-w-0 items-center gap-2.5">
-                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[#E3E6F0] bg-[#F7F8FC] text-[11px] font-semibold text-[#0E152B]">
-                    {getInitials(share.user.name)}
-                  </span>
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-medium text-[#0E152B]">
-                      {share.user.name}
-                    </p>
-                    <p className="truncate text-xs text-[#5B6275]">
-                      {share.user.email}
-                    </p>
+            {shares.map((share) => {
+              const isExpired = Boolean(
+                share.expiresAt &&
+                  new Date(share.expiresAt).getTime() <= renderedAt,
+              );
+              return (
+                <li
+                  key={share.id}
+                  className="flex flex-wrap items-center justify-between gap-2 bg-white px-3.5 py-2.5"
+                >
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[#E3E6F0] bg-[#F7F8FC] text-[11px] font-semibold text-[#0E152B]">
+                      {getInitials(share.user.name)}
+                    </span>
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-medium text-[#0E152B]">
+                        {share.user.name}
+                      </p>
+                      <p className="truncate text-[11px] text-[#5B6275]">
+                        {share.user.email}
+                        {share.expiresAt && (
+                          <span
+                            className={`ml-1.5 font-medium ${
+                              isExpired ? "text-red-600" : "text-amber-700"
+                            }`}
+                          >
+                            ·{" "}
+                            {isExpired
+                              ? "Expired"
+                              : `Expires ${formatRelativeTime(share.expiresAt)}`}
+                          </span>
+                        )}
+                      </p>
+                    </div>
                   </div>
-                </div>
 
-                <div className="flex shrink-0 items-center gap-2">
-                  <select
-                    aria-label={`Role for ${share.user.name}`}
-                    value={share.role}
-                    disabled={busyId === share.id}
-                    onChange={(event) =>
-                      void handleRoleChange(
-                        share,
-                        event.target.value as ShareRole,
-                      )
-                    }
-                    className="rounded-lg border border-[#E3E6F0] bg-[#F7F8FC] px-2 py-1 text-xs font-medium text-[#0E152B] focus:border-[#625efd] focus:outline-none"
-                  >
-                    <option value="EDITOR">Editor</option>
-                    <option value="VIEWER">Viewer</option>
-                  </select>
-                  <button
-                    type="button"
-                    onClick={() => void handleRevokeShare(share)}
-                    disabled={busyId === share.id}
-                    aria-label={`Revoke access for ${share.user.name}`}
-                    className="rounded-lg p-1.5 text-[#5B6275] transition-colors duration-150 hover:bg-red-50 hover:text-red-600 disabled:opacity-50"
-                  >
-                    {busyId === share.id ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <Trash2 className="h-3.5 w-3.5" />
-                    )}
-                  </button>
-                </div>
-              </li>
-            ))}
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={busyId === share.id}
+                      onClick={() =>
+                        void handleShareUpdate(share, {
+                          allowExport: !share.allowExport,
+                        })
+                      }
+                      title={
+                        share.allowExport
+                          ? "Export allowed (click to restrict)"
+                          : "Export blocked (click to allow)"
+                      }
+                      className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-medium transition-colors ${
+                        share.allowExport
+                          ? "border-[#E3E6F0] bg-[#F7F8FC] text-[#5B6275] hover:text-[#0E152B]"
+                          : "border-rose-200 bg-rose-50 text-rose-700"
+                      }`}
+                    >
+                      <Download className="h-3 w-3" />
+                      {share.allowExport ? "Export" : "No export"}
+                    </button>
+
+                    <select
+                      aria-label={`Role for ${share.user.name}`}
+                      value={share.role}
+                      disabled={busyId === share.id}
+                      onChange={(event) =>
+                        void handleShareUpdate(share, {
+                          role: event.target.value as ShareRole,
+                        })
+                      }
+                      className="rounded-lg border border-[#E3E6F0] bg-[#F7F8FC] px-2 py-1 text-xs font-medium text-[#0E152B] focus:border-[#625efd] focus:outline-none"
+                    >
+                      {ROLE_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+
+                    <button
+                      type="button"
+                      onClick={() => void handleRevokeShare(share)}
+                      disabled={busyId === share.id}
+                      aria-label={`Revoke access for ${share.user.name}`}
+                      className="rounded-lg p-1.5 text-[#5B6275] transition-colors duration-150 hover:bg-red-50 hover:text-red-600 disabled:opacity-50"
+                    >
+                      {busyId === share.id ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Trash2 className="h-3.5 w-3.5" />
+                      )}
+                    </button>
+                  </div>
+                </li>
+              );
+            })}
 
             {invites.map((invite) => {
               const inviteUrl =
@@ -586,8 +724,8 @@ export function ShareModal({
                         {invite.email}
                       </p>
                       <p className="text-[11px] text-[#5B6275]">
-                        Pending sign-in ·{" "}
-                        {invite.role === "EDITOR" ? "Editor" : "Viewer"}
+                        Pending · {formatRoleLabel(invite.role)}
+                        {!invite.allowExport && " · No export"}
                       </p>
                     </div>
                   </div>
@@ -670,11 +808,7 @@ export function ShareModal({
                   General link access
                 </p>
                 <p className="text-[11px] text-[#5B6275]">
-                  {currentLinkAccess === "RESTRICTED"
-                    ? "Only invited collaborators can open the link"
-                    : currentLinkAccess === "LINK_EDIT"
-                      ? "Anyone signed in with the link can edit live"
-                      : "Anyone signed in with the link can view"}
+                  {LINK_ACCESS_DESCRIPTIONS[currentLinkAccess]}
                 </p>
               </div>
             </div>
@@ -692,6 +826,8 @@ export function ShareModal({
             >
               <option value="RESTRICTED">Restricted</option>
               <option value="LINK_VIEW">Anyone with link · View</option>
+              <option value="LINK_COMMENT">Anyone with link · Comment</option>
+              <option value="LINK_SUGGEST">Anyone with link · Suggest</option>
               <option value="LINK_EDIT">Anyone with link · Edit</option>
             </select>
           </div>

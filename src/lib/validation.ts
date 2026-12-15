@@ -18,23 +18,51 @@ export const updateDocumentSchema = z
     },
   );
 
+export const shareRoleSchema = z.enum([
+  "VIEWER",
+  "COMMENTER",
+  "SUGGESTER",
+  "EDITOR",
+  "ADMIN",
+]);
+
+export const linkAccessSchema = z.enum([
+  "RESTRICTED",
+  "LINK_VIEW",
+  "LINK_COMMENT",
+  "LINK_SUGGEST",
+  "LINK_EDIT",
+]);
+
 export const shareDocumentSchema = z
   .object({
     email: z.string().trim().email("Enter a valid email address").optional(),
     userId: z.string().trim().min(1, "User is required").optional(),
-    role: z.enum(["VIEWER", "EDITOR"]),
+    role: shareRoleSchema,
+    allowExport: z.boolean().optional(),
+    expiresAt: z.string().datetime().nullable().optional(),
   })
   .refine((data) => Boolean(data.email || data.userId), {
     message: "Either an email address or userId is required",
   });
 
-export const updateShareRoleSchema = z.object({
-  role: z.enum(["VIEWER", "EDITOR"]),
-});
+export const updateShareRoleSchema = z
+  .object({
+    role: shareRoleSchema.optional(),
+    allowExport: z.boolean().optional(),
+    expiresAt: z.string().datetime().nullable().optional(),
+  })
+  .refine(
+    (data) =>
+      data.role !== undefined ||
+      data.allowExport !== undefined ||
+      data.expiresAt !== undefined,
+    { message: "Provide role, allowExport, or expiresAt" },
+  );
 
 export const updateLinkAccessSchema = z
   .object({
-    access: z.enum(["RESTRICTED", "LINK_VIEW", "LINK_EDIT"]).optional(),
+    access: linkAccessSchema.optional(),
     rotateToken: z.boolean().optional(),
   })
   .refine(

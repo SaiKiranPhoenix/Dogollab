@@ -15,6 +15,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { formatRelativeTime, getInitials } from "@/lib/format";
+import { formatRoleLabel } from "@/lib/permissions";
 import type {
   DocumentSummaryRecord,
   SharedDocumentRecord,
@@ -362,7 +363,11 @@ export function DashboardClient({
                         <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-medium text-emerald-700">
                           {doc.shareLink.access === "LINK_EDIT"
                             ? "Link · Edit"
-                            : "Link · View"}
+                            : doc.shareLink.access === "LINK_SUGGEST"
+                              ? "Link · Suggest"
+                              : doc.shareLink.access === "LINK_COMMENT"
+                                ? "Link · Comment"
+                                : "Link · View"}
                         </span>
                       )}
                       <span className="rounded-full border border-[#625efd]/20 bg-[#625efd]/10 px-2 py-0.5 text-[11px] font-medium text-[#625efd]">
@@ -444,12 +449,18 @@ export function DashboardClient({
                       </span>
                       <span
                         className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${
-                          doc.role === "EDITOR"
-                            ? "border-sky-200 bg-sky-50 text-sky-700"
-                            : "border-amber-200 bg-amber-50 text-amber-700"
+                          doc.role === "ADMIN"
+                            ? "border-[#625efd]/25 bg-[#625efd]/10 text-[#625efd]"
+                            : doc.role === "EDITOR"
+                              ? "border-sky-200 bg-sky-50 text-sky-700"
+                              : doc.role === "SUGGESTER"
+                                ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                                : doc.role === "COMMENTER"
+                                  ? "border-violet-200 bg-violet-50 text-violet-700"
+                                  : "border-amber-200 bg-amber-50 text-amber-700"
                         }`}
                       >
-                        {doc.role === "EDITOR" ? "Editor" : "Viewer"}
+                        {formatRoleLabel(doc.role)}
                       </span>
                     </div>
                   </Link>

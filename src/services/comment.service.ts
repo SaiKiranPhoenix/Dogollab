@@ -1,9 +1,11 @@
 import { emitDomainEvent } from "@/lib/events";
 import { AppError } from "@/lib/http";
 import {
+  canCommentDocument,
   canEditDocument,
   canManageShares,
   canReadDocument,
+  canSuggestDocument,
 } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import { realtimeBroker } from "@/lib/realtime-broker";
@@ -134,12 +136,16 @@ export async function createDocumentComment(
   },
 ): Promise<DocumentCommentRecord> {
   const existing = await getDocumentPermissionsOrThrow(documentId);
-  if (!canReadDocument(existing, userId)) {
-    throw new AppError("You do not have permission to comment here", 403);
-  }
-  if (input.kind === "SUGGESTION" && !canEditDocument(existing, userId)) {
+  if (input.kind === "SUGGESTION") {
+    if (!canSuggestDocument(existing, userId)) {
+      throw new AppError(
+        "Your role cannot propose inline suggestions on this document",
+        403,
+      );
+    }
+  } else if (!canCommentDocument(existing, userId)) {
     throw new AppError(
-      "View-only collaborators can leave comments, not inline suggestions",
+      "View-only collaborators cannot post comments on this document",
       403,
     );
   }
@@ -215,8 +221,11 @@ export async function addCommentReply(
   body: string,
 ): Promise<DocumentCommentReplyRecord> {
   const existing = await getDocumentPermissionsOrThrow(documentId);
-  if (!canReadDocument(existing, userId)) {
-    throw new AppError("You do not have permission to reply here", 403);
+  if (!canCommentDocument(existing, userId)) {
+    throw new AppError(
+      "View-only collaborators cannot reply to comments",
+      403,
+    );
   }
 
   const comment = await prisma.documentComment.findUnique({

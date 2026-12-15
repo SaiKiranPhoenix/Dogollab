@@ -12,6 +12,7 @@ import type { SuggestionModeConfig } from "@/lib/tiptap-collaboration-marks";
 import type {
   ConnectionStatus,
   DocumentAccessLevel,
+  DocumentCapabilities,
   LinkAccess,
   RealtimePeer,
   UserSummary,
@@ -44,6 +45,7 @@ export interface BootstrapPayload {
   title: string;
   version: number;
   accessLevel: DocumentAccessLevel;
+  capabilities?: DocumentCapabilities;
   linkAccess: LinkAccess;
   activeAwareness: Array<{
     clientId: number;
@@ -60,6 +62,7 @@ export interface RealtimeProviderCallbacks {
   onPermissionsChanged?: (
     accessLevel: DocumentAccessLevel,
     linkAccess?: LinkAccess,
+    capabilities?: DocumentCapabilities,
   ) => void;
   onCommentsChanged?: () => void;
   onVersionsChanged?: () => void;
@@ -213,11 +216,16 @@ export class DogollabRealtimeProvider {
       ) as BootstrapPayload;
 
       this.reconnectAttempt = 0;
-      this.canEdit =
-        payload.accessLevel === "OWNER" || payload.accessLevel === "EDITOR";
+      this.canEdit = payload.capabilities
+        ? payload.capabilities.canEdit || payload.capabilities.canSuggest
+        : payload.accessLevel === "OWNER" ||
+          payload.accessLevel === "ADMIN" ||
+          payload.accessLevel === "EDITOR" ||
+          payload.accessLevel === "SUGGESTER";
       this.callbacks.onPermissionsChanged?.(
         payload.accessLevel,
         payload.linkAccess,
+        payload.capabilities,
       );
 
       if (payload.accessLevel === "NONE") {
@@ -327,11 +335,20 @@ export class DogollabRealtimeProvider {
     es.addEventListener("permissions", (rawEvent) => {
       const data = JSON.parse((rawEvent as MessageEvent<string>).data) as {
         accessLevel: DocumentAccessLevel;
+        capabilities?: DocumentCapabilities;
         linkAccess?: LinkAccess;
       };
-      this.canEdit =
-        data.accessLevel === "OWNER" || data.accessLevel === "EDITOR";
-      this.callbacks.onPermissionsChanged?.(data.accessLevel, data.linkAccess);
+      this.canEdit = data.capabilities
+        ? data.capabilities.canEdit || data.capabilities.canSuggest
+        : data.accessLevel === "OWNER" ||
+          data.accessLevel === "ADMIN" ||
+          data.accessLevel === "EDITOR" ||
+          data.accessLevel === "SUGGESTER";
+      this.callbacks.onPermissionsChanged?.(
+        data.accessLevel,
+        data.linkAccess,
+        data.capabilities,
+      );
       if (data.accessLevel === "NONE") {
         this.setStatus("revoked");
         this.closeEventSource();

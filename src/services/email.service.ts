@@ -31,22 +31,46 @@ function getInitials(name: string): string {
 }
 
 function buildInvitationContent(input: DocumentInviteEmailInput) {
-  const isEditor = input.role === "EDITOR";
-  const roleBadge = isEditor ? "Editor" : "Viewer";
-  const roleSummary = isEditor
-    ? "Editor · Live co-editing enabled"
-    : "Viewer · Read-only live access";
+  const isEditor = input.role === "EDITOR" || input.role === "ADMIN";
+  const roleBadgeMap: Record<ShareRole, string> = {
+    ADMIN: "Admin",
+    EDITOR: "Editor",
+    SUGGESTER: "Suggester",
+    COMMENTER: "Commenter",
+    VIEWER: "Viewer",
+  };
+  const roleBadge = roleBadgeMap[input.role];
+  const roleSummaryMap: Record<ShareRole, string> = {
+    ADMIN: "Admin · Full co-editing & collaborator management",
+    EDITOR: "Editor · Live co-editing enabled",
+    SUGGESTER: "Suggester · Propose inline track-change edits & comments",
+    COMMENTER: "Commenter · Read & leave discussion comments",
+    VIEWER: "Viewer · Read-only live access",
+  };
+  const roleSummary = roleSummaryMap[input.role];
   const capabilities = isEditor
     ? [
         "Co-edit headings, lists, and rich formatting side by side in real time",
         "See live collaborator cursors and automatic conflict-free merging",
         "Keep drafting on the go—offline edits sync automatically when reconnected",
       ]
-    : [
-        "Read the complete formatted document in a distraction-free sheet",
-        "Watch teammate updates stream in live without refreshing",
-        "Revisit anytime from your Shared With Me workspace",
-      ];
+    : input.role === "SUGGESTER"
+      ? [
+          "Propose inline insertions and deletions cleanly in Suggesting mode",
+          "Leave anchored comments and threaded feedback for the team",
+          "Watch edits sync and resolve live as the owner reviews",
+        ]
+      : input.role === "COMMENTER"
+        ? [
+            "Read the complete formatted document in a distraction-free sheet",
+            "Highlight text to leave anchored comments and threaded replies",
+            "Watch updates stream in live as collaborators write",
+          ]
+        : [
+            "Read the complete formatted document in a distraction-free sheet",
+            "Watch teammate updates stream in live without refreshing",
+            "Revisit anytime from your Shared With Me workspace",
+          ];
 
   const safeInviter = escapeHtml(input.inviterName);
   const safeInviterEmail = escapeHtml(input.inviterEmail);

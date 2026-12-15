@@ -1,6 +1,33 @@
-export type ShareRole = "VIEWER" | "EDITOR";
-export type LinkAccess = "RESTRICTED" | "LINK_VIEW" | "LINK_EDIT";
+export type ShareRole =
+  | "VIEWER"
+  | "COMMENTER"
+  | "SUGGESTER"
+  | "EDITOR"
+  | "ADMIN";
+
+export type LinkAccess =
+  | "RESTRICTED"
+  | "LINK_VIEW"
+  | "LINK_COMMENT"
+  | "LINK_SUGGEST"
+  | "LINK_EDIT";
+
 export type DocumentAccessLevel = "OWNER" | ShareRole | "NONE";
+
+export interface DocumentCapabilities {
+  accessLevel: DocumentAccessLevel;
+  canRead: boolean;
+  canExport: boolean;
+  canComment: boolean;
+  canSuggest: boolean;
+  canEdit: boolean;
+  canResolveComments: boolean;
+  canDecideSuggestions: boolean;
+  canManageVersions: boolean;
+  canManageShares: boolean;
+  canDelete: boolean;
+}
+
 export type ConnectionStatus =
   | "connecting"
   | "synced"
@@ -21,6 +48,8 @@ export interface DocumentShareRecord {
   documentId: string;
   userId: string;
   role: ShareRole;
+  allowExport: boolean;
+  expiresAt: string | null;
   createdAt?: string;
   user: UserSummary;
 }
@@ -30,6 +59,8 @@ export interface DocumentInviteRecord {
   documentId: string;
   email: string;
   role: ShareRole;
+  allowExport: boolean;
+  expiresAt: string | null;
   token: string;
   createdAt?: string;
 }

@@ -31,6 +31,7 @@ import {
   triggerFileDownload,
 } from "@/lib/export";
 import { countTextStats, getInitials, htmlToPlainText } from "@/lib/format";
+import { formatRoleLabel, resolveDocumentCapabilities } from "@/lib/permissions";
 import { DogollabRealtimeProvider } from "@/lib/realtime-client";
 import {
   applySuggestionDecision,
@@ -41,6 +42,7 @@ import type {
   CommentStatus,
   ConnectionStatus,
   DocumentAccessLevel,
+  DocumentCapabilities,
   DocumentCommentRecord,
   DocumentRecord,
   EditorMode,
@@ -61,6 +63,7 @@ interface DocumentEditorClientProps {
   initialDocument: DocumentRecord | null;
   initialComments: DocumentCommentRecord[];
   initialAccessLevel: DocumentAccessLevel;
+  initialCapabilities: DocumentCapabilities;
   initialError: { status: number; message: string } | null;
 }
 
@@ -70,6 +73,7 @@ export function DocumentEditorClient({
   initialDocument,
   initialComments,
   initialAccessLevel,
+  initialCapabilities,
   initialError,
 }: DocumentEditorClientProps) {
   const toast = useToast();
@@ -79,6 +83,8 @@ export function DocumentEditorClient({
     useState<DocumentCommentRecord[]>(initialComments);
   const [accessLevel, setAccessLevel] =
     useState<DocumentAccessLevel>(initialAccessLevel);
+  const [capabilities, setCapabilities] =
+    useState<DocumentCapabilities>(initialCapabilities);
   const [title, setTitle] = useState(initialDocument?.title ?? "");
   const [stats, setStats] = useState(() =>
     countTextStats(htmlToPlainText(initialDocument?.content ?? "")),
@@ -115,9 +121,14 @@ export function DocumentEditorClient({
   const providerRef = useRef<DogollabRealtimeProvider | null>(null);
   const editorRef = useRef<Editor | null>(null);
 
-  const canEdit = accessLevel === "OWNER" || accessLevel === "EDITOR";
-  const initialCanEdit =
-    initialAccessLevel === "OWNER" || initialAccessLevel === "EDITOR";
+  const canEdit = capabilities.canEdit;
+  const canSuggest = capabilities.canSuggest;
+  const canComment = capabilities.canComment;
+  const canExport = capabilities.canExport;
+  const canManageShares = capabilities.canManageShares;
+  const canWriteCrdt = canEdit || canSuggest;
+  const initialCanWriteCrdt =
+    initialCapabilities.canEdit || initialCapabilities.canSuggest;
   const docId = doc?.id ?? null;
   const hasLoadError = loadError !== null;
 
@@ -132,9 +143,13 @@ export function DocumentEditorClient({
       const data = (await docRes.json()) as {
         document: DocumentRecord;
         accessLevel: DocumentAccessLevel;
+        capabilities?: DocumentCapabilities;
       };
       setDoc(data.document);
       setAccessLevel(data.accessLevel);
+      if (data.capabilities) {
+        setCapabilities(data.capabilities);
+      }
     } catch {
       // Transient metadata refresh error ignored
     }
@@ -165,7 +180,7 @@ export function DocumentEditorClient({
     return new DogollabRealtimeProvider({
       documentId: docId,
       user: activeUser,
-      canEdit: initialCanEdit,
+      canEdit: initialCanWriteCrdt,
       callbacks: {
         onStatusChange: (status) => {
           setConnectionStatus(status);
@@ -179,8 +194,15 @@ export function DocumentEditorClient({
         onRemoteTitle: (nextTitle) => {
           setTitle(nextTitle);
         },
-        onPermissionsChanged: (nextAccess) => {
+        onPermissionsChanged: (nextAccess, _nextLink, nextCapabilities) => {
           setAccessLevel(nextAccess);
+          if (nextCapabilities) {
+            setCapabilities(nextCapabilities);
+          } else if (nextAccess === "NONE") {
+            setCapabilities(
+              resolveDocumentCapabilities({ ownerId: "", shares: [] }, null),
+            );
+          }
           if (nextAccess === "NONE") {
             setLoadError({
               status: 403,
@@ -209,7 +231,7 @@ export function DocumentEditorClient({
     hasLoadError,
     sessionEpoch,
     activeUser,
-    initialCanEdit,
+    initialCanWriteCrdt,
     refreshDocumentMetadata,
     refreshComments,
     toast,
@@ -227,8 +249,8 @@ export function DocumentEditorClient({
   }, [provider]);
 
   useEffect(() => {
-    providerRef.current?.setCanEdit(canEdit);
-  }, [canEdit]);
+    providerRef.current?.setCanEdit(canWriteCrdt);
+  }, [canWriteCrdt]);
 
   useEffect(() => {
     const timers = suggestionTimersRef.current;
@@ -267,6 +289,7 @@ export function DocumentEditorClient({
       const data = (await docRes.json()) as {
         document: DocumentRecord;
         accessLevel: DocumentAccessLevel;
+        capabilities?: DocumentCapabilities;
       };
       if (commentsRes.ok) {
         const cData = (await commentsRes.json()) as {
@@ -277,6 +300,9 @@ export function DocumentEditorClient({
 
       setDoc(data.document);
       setAccessLevel(data.accessLevel);
+      if (data.capabilities) {
+        setCapabilities(data.capabilities);
+      }
       setTitle(data.document.title);
       setLoadError(null);
       setSessionEpoch((prev) => prev + 1);
@@ -642,10 +668,23 @@ export function DocumentEditorClient({
                   </h1>
                 )}
 
-                {accessLevel === "VIEWER" && (
-                  <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-700">
-                    <Eye className="h-3 w-3" />
-                    View only
+                {(accessLevel === "VIEWER" ||
+                  accessLevel === "COMMENTER" ||
+                  accessLevel === "SUGGESTER" ||
+                  accessLevel === "ADMIN") && (
+                  <span
+                    className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-medium ${
+                      accessLevel === "ADMIN"
+                        ? "border-[#625efd]/25 bg-[#625efd]/10 text-[#625efd]"
+                        : accessLevel === "SUGGESTER"
+                          ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                          : accessLevel === "COMMENTER"
+                            ? "border-violet-200 bg-violet-50 text-violet-700"
+                            : "border-amber-200 bg-amber-50 text-amber-700"
+                    }`}
+                  >
+                    {accessLevel === "VIEWER" && <Eye className="h-3 w-3" />}
+                    {formatRoleLabel(accessLevel)}
                   </span>
                 )}
 
@@ -773,7 +812,7 @@ export function DocumentEditorClient({
               </button>
             )}
 
-            {doc && !loadError && (
+            {doc && !loadError && canExport && (
               <div
                 className="relative"
                 onClick={(event) => event.stopPropagation()}
@@ -865,7 +904,7 @@ export function DocumentEditorClient({
               </button>
             )}
 
-            {doc && !loadError && accessLevel !== "OWNER" && (
+            {doc && !loadError && !canManageShares && (
               <button
                 type="button"
                 onClick={() => void handleCopyQuickLink()}
@@ -880,7 +919,7 @@ export function DocumentEditorClient({
               </button>
             )}
 
-            {doc && !loadError && accessLevel === "OWNER" && (
+            {doc && !loadError && canManageShares && (
               <button
                 type="button"
                 onClick={() => setShareOpen(true)}
@@ -997,9 +1036,11 @@ export function DocumentEditorClient({
                   </p>
                 </div>
                 <TiptapEditor
-                provider={provider}
-                editable={canEdit}
-                editorMode={editorMode}
+                  provider={provider}
+                  canDirectEdit={canEdit}
+                  canSuggest={canSuggest}
+                  canComment={canComment}
+                  editorMode={editorMode}
                 onEditorModeChange={setEditorMode}
                 seedHtml={seedHtml}
                 onSeedCompleted={() => setSeedHtml(null)}
@@ -1023,6 +1064,7 @@ export function DocumentEditorClient({
               open={commentsOpen}
               comments={comments}
               activeUser={activeUser}
+              canComment={canComment}
               canEdit={canEdit}
               selectedQuote={selectedQuote}
               activeCommentId={activeCommentId}
@@ -1061,7 +1103,7 @@ export function DocumentEditorClient({
         </footer>
       )}
 
-      {doc && accessLevel === "OWNER" && (
+      {doc && canManageShares && (
         <ShareModal
           open={shareOpen}
           documentId={doc.id}
@@ -1079,7 +1121,7 @@ export function DocumentEditorClient({
         <VersionHistoryModal
           open={historyOpen}
           documentId={doc.id}
-          canEdit={canEdit}
+          canEdit={capabilities.canManageVersions}
           currentTitle={title || doc.title}
           getCurrentHtml={() =>
             editorRef.current?.getHTML() ?? doc.content ?? "<p></p>"

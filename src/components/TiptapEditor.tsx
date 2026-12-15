@@ -32,7 +32,9 @@ import type { EditorMode } from "@/types/dogollab";
 
 interface TiptapEditorProps {
   provider: DogollabRealtimeProvider;
-  editable: boolean;
+  canDirectEdit: boolean;
+  canSuggest: boolean;
+  canComment: boolean;
   editorMode: EditorMode;
   onEditorModeChange: (mode: EditorMode) => void;
   seedHtml: string | null;
@@ -84,7 +86,9 @@ function ToolbarButton({
 
 export function TiptapEditor({
   provider,
-  editable,
+  canDirectEdit,
+  canSuggest,
+  canComment,
   editorMode,
   onEditorModeChange,
   seedHtml,
@@ -96,6 +100,12 @@ export function TiptapEditor({
   onCommentMarkClicked,
   onSuggestionTouched,
 }: TiptapEditorProps) {
+  const canWrite = canDirectEdit || canSuggest;
+  const effectiveMode: EditorMode = canDirectEdit
+    ? editorMode
+    : canSuggest
+      ? "suggesting"
+      : "editing";
   const onStatsRef = useRef(onStatsChange);
   const onSeedCompletedRef = useRef(onSeedCompleted);
   const onSuggestionTouchedRef = useRef(onSuggestionTouched);
@@ -142,7 +152,7 @@ export function TiptapEditor({
           },
         }),
       ],
-      editable,
+      editable: canWrite,
       immediatelyRender: false,
       editorProps: {
         handleClick: (_view, _pos, event) => {
@@ -171,19 +181,19 @@ export function TiptapEditor({
     if (!editor) {
       return;
     }
-    editor.setEditable(editable);
-  }, [editor, editable]);
+    editor.setEditable(canWrite);
+  }, [editor, canWrite]);
 
   useEffect(() => {
     provider.setSuggestionConfig({
-      enabled: editable && editorMode === "suggesting",
+      enabled: canSuggest && effectiveMode === "suggesting",
       userId: provider.user.id,
       userName: provider.user.name,
       onSuggestionTouched: (payload) => {
         onSuggestionTouchedRef.current?.(payload);
       },
     });
-  }, [provider, editable, editorMode]);
+  }, [provider, canSuggest, effectiveMode]);
 
   useEffect(() => {
     if (!editor || !seedHtml || seededRef.current) {
@@ -199,7 +209,7 @@ export function TiptapEditor({
 
     seededRef.current = true;
 
-    if (editable) {
+    if (canWrite) {
       provider.doc.transact(() => {
         editor.commands.setContent(seedHtml || "<p></p>", { emitUpdate: false });
       }, "seed");
@@ -212,7 +222,7 @@ export function TiptapEditor({
     }
 
     onStatsRef.current?.(countTextStats(editor.getText()));
-  }, [editor, editable, provider, seedHtml]);
+  }, [editor, canWrite, provider, seedHtml]);
 
   function handleRequestCommentClick() {
     if (!editor) {
@@ -242,7 +252,7 @@ export function TiptapEditor({
         aria-label="Formatting and collaboration toolbar"
         className="no-print flex flex-wrap items-center justify-between gap-2 border-b border-[#E3E6F0] bg-[#F7F8FC]/90 px-4 py-2"
       >
-        {editable ? (
+        {canDirectEdit ? (
           <div className="flex flex-wrap items-center gap-1">
             <div
               className="flex items-center gap-0.5"
@@ -333,24 +343,34 @@ export function TiptapEditor({
               </ToolbarButton>
             </div>
           </div>
-        ) : (
+        ) : canSuggest ? (
+          <span className="text-xs font-medium text-emerald-700">
+            Suggesting mode — edits are tracked for review
+          </span>
+        ) : canComment ? (
           <span className="text-xs font-medium text-[#5B6275]">
             Select any text to leave a comment
+          </span>
+        ) : (
+          <span className="text-xs font-medium text-[#5B6275]">
+            Read-only access
           </span>
         )}
 
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={handleRequestCommentClick}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[#E3E6F0] bg-white px-2.5 py-1 text-xs font-medium text-[#0E152B] transition-colors hover:border-amber-300 hover:bg-amber-50/70 hover:text-amber-800"
-          >
-            <MessageSquarePlus className="h-3.5 w-3.5 text-amber-600" />
-            Comment
-          </button>
+          {canComment && (
+            <button
+              type="button"
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={handleRequestCommentClick}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#E3E6F0] bg-white px-2.5 py-1 text-xs font-medium text-[#0E152B] transition-colors hover:border-amber-300 hover:bg-amber-50/70 hover:text-amber-800"
+            >
+              <MessageSquarePlus className="h-3.5 w-3.5 text-amber-600" />
+              Comment
+            </button>
+          )}
 
-          {editable && (
+          {canDirectEdit && (
             <div
               role="group"
               aria-label="Editor mode"
@@ -361,7 +381,7 @@ export function TiptapEditor({
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={() => onEditorModeChange("editing")}
                 className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
-                  editorMode === "editing"
+                  effectiveMode === "editing"
                     ? "bg-[#625efd] text-white shadow-2xs"
                     : "text-[#5B6275] hover:text-[#0E152B]"
                 }`}
@@ -374,7 +394,7 @@ export function TiptapEditor({
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={() => onEditorModeChange("suggesting")}
                 className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
-                  editorMode === "suggesting"
+                  effectiveMode === "suggesting"
                     ? "bg-emerald-600 text-white shadow-2xs"
                     : "text-[#5B6275] hover:text-[#0E152B]"
                 }`}
@@ -383,6 +403,13 @@ export function TiptapEditor({
                 Suggesting
               </button>
             </div>
+          )}
+
+          {!canDirectEdit && canSuggest && (
+            <span className="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2.5 py-1 text-xs font-medium text-white shadow-2xs">
+              <GitPullRequest className="h-3 w-3" />
+              Suggesting
+            </span>
           )}
         </div>
       </div>

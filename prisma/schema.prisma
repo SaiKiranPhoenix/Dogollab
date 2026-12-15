@@ -9,12 +9,17 @@ datasource db {
 
 enum ShareRole {
   VIEWER
+  COMMENTER
+  SUGGESTER
   EDITOR
+  ADMIN
 }
 
 enum LinkAccess {
   RESTRICTED
   LINK_VIEW
+  LINK_COMMENT
+  LINK_SUGGEST
   LINK_EDIT
 }
 
@@ -65,13 +70,15 @@ model Document {
 }
 
 model DocumentShare {
-  id         String    @id @default(cuid())
-  documentId String
-  userId     String
-  role       ShareRole @default(VIEWER)
-  document   Document  @relation(fields: [documentId], references: [id], onDelete: Cascade)
-  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  createdAt  DateTime  @default(now())
+  id          String    @id @default(cuid())
+  documentId  String
+  userId      String
+  role        ShareRole @default(VIEWER)
+  allowExport Boolean   @default(true)
+  expiresAt   DateTime?
+  document    Document  @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt   DateTime  @default(now())
 
   @@unique([documentId, userId])
   @@index([userId])
@@ -83,6 +90,8 @@ model DocumentInvite {
   documentId  String
   email       String
   role        ShareRole @default(VIEWER)
+  allowExport Boolean   @default(true)
+  expiresAt   DateTime?
   invitedById String
   token       String    @unique @default(cuid())
   document    Document  @relation(fields: [documentId], references: [id], onDelete: Cascade)

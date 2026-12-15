@@ -3,8 +3,8 @@ import { AppError } from "@/lib/http";
 import {
   canDeleteDocument,
   canEditDocument,
-  canReadDocument,
-  getUserDocumentAccess,
+  canManageShares,
+  resolveDocumentCapabilities,
   type ShareRole,
 } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
@@ -16,6 +16,8 @@ export const shareSelect = {
   documentId: true,
   userId: true,
   role: true,
+  allowExport: true,
+  expiresAt: true,
   createdAt: true,
   user: { select: userSelect },
 } as const;
@@ -25,6 +27,8 @@ export const inviteSelect = {
   documentId: true,
   email: true,
   role: true,
+  allowExport: true,
+  expiresAt: true,
   token: true,
   createdAt: true,
 } as const;
@@ -65,7 +69,13 @@ const permissionSelect = {
   title: true,
   ownerId: true,
   shares: {
-    select: { id: true, userId: true, role: true },
+    select: {
+      id: true,
+      userId: true,
+      role: true,
+      allowExport: true,
+      expiresAt: true,
+    },
   },
   shareLink: {
     select: { access: true },
@@ -90,6 +100,7 @@ export async function listDocumentsForUser(
   const limit = options?.limit ?? 20;
   const cursor = options?.cursor;
 
+  const now = new Date();
   const [ownedRows, sharedDocs] = await Promise.all([
     prisma.document.findMany({
       where: { ownerId: userId },
@@ -99,7 +110,14 @@ export async function listDocumentsForUser(
       select: documentSummarySelect,
     }),
     prisma.document.findMany({
-      where: { shares: { some: { userId } } },
+      where: {
+        shares: {
+          some: {
+            userId,
+            OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
+          },
+        },
+      },
       orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
       take: limit,
       select: {
@@ -111,7 +129,10 @@ export async function listDocumentsForUser(
         updatedAt: true,
         owner: { select: userSelect },
         shares: {
-          where: { userId },
+          where: {
+            userId,
+            OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
+          },
           select: shareSelect,
         },
         shareLink: {
@@ -174,24 +195,23 @@ export async function getDocumentForUser(documentId: string, userId: string) {
   if (!document) {
     throw new AppError("Document not found", 404);
   }
-  if (!canReadDocument(document, userId)) {
+  const capabilities = resolveDocumentCapabilities(document, userId);
+  if (!capabilities.canRead) {
     throw new AppError(
       "You do not have permission to view this document",
       403,
     );
   }
 
-  const accessLevel = getUserDocumentAccess(document, userId);
-
   return {
-    document:
-      accessLevel === "OWNER"
-        ? document
-        : {
-            ...document,
-            invites: undefined,
-          },
-    accessLevel,
+    document: canManageShares(document, userId)
+      ? document
+      : {
+          ...document,
+          invites: undefined,
+        },
+    accessLevel: capabilities.accessLevel,
+    capabilities,
   };
 }
 
@@ -256,17 +276,17 @@ export async function updateDocumentForUser(
     metadata: { version: document.version },
   });
 
-  const accessLevel = getUserDocumentAccess(document, userId);
+  const capabilities = resolveDocumentCapabilities(document, userId);
 
   return {
-    document:
-      accessLevel === "OWNER"
-        ? document
-        : {
-            ...document,
-            invites: undefined,
-          },
-    accessLevel,
+    document: canManageShares(document, userId)
+      ? document
+      : {
+          ...document,
+          invites: undefined,
+        },
+    accessLevel: capabilities.accessLevel,
+    capabilities,
   };
 }
 

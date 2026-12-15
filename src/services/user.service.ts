@@ -106,11 +106,17 @@ export async function upsertOAuthUser(input: {
         id: true,
         documentId: true,
         role: true,
+        allowExport: true,
+        expiresAt: true,
         document: { select: { ownerId: true } },
       },
     });
 
+    const now = new Date();
     for (const invite of pendingInvites) {
+      if (invite.expiresAt && invite.expiresAt <= now) {
+        continue;
+      }
       if (invite.document.ownerId !== user.id) {
         await tx.documentShare.upsert({
           where: {
@@ -119,11 +125,17 @@ export async function upsertOAuthUser(input: {
               userId: user.id,
             },
           },
-          update: { role: invite.role },
+          update: {
+            role: invite.role,
+            allowExport: invite.allowExport,
+            expiresAt: invite.expiresAt,
+          },
           create: {
             documentId: invite.documentId,
             userId: user.id,
             role: invite.role,
+            allowExport: invite.allowExport,
+            expiresAt: invite.expiresAt,
           },
         });
       }
