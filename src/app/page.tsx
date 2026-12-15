@@ -1,8 +1,9 @@
 import Link from "next/link";
 import { LandingCapabilities } from "@/components/LandingCapabilities";
 import { LandingFooter } from "@/components/LandingFooter";
-import { LandingInteractiveStage } from "@/components/LandingInteractiveStage";
+import { LandingHeroShowcase } from "@/components/LandingHeroShowcase";
 import { LandingNavbar } from "@/components/LandingNavbar";
+import { LandingScrollStory } from "@/components/LandingScrollStory";
 import { getCurrentUser } from "@/lib/current-user";
 
 export const dynamic = "force-dynamic";
@@ -26,13 +27,13 @@ export default async function LandingPage() {
         <section className="bg-editorial-grid relative mx-auto max-w-6xl px-4 pt-14 pb-16 text-center sm:px-8 sm:pt-24 sm:pb-24">
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 top-8 mx-auto h-72 max-w-2xl rounded-full bg-[radial-gradient(circle,rgba(98,94,253,0.14)_0%,rgba(56,189,248,0.06)_50%,transparent_75%)] blur-2xl"
+            className="pointer-events-none absolute inset-x-0 top-8 mx-auto h-72 max-w-2xl rounded-full bg-[radial-gradient(circle,rgba(98,94,253,0.16)_0%,rgba(56,189,248,0.08)_50%,transparent_75%)] blur-2xl"
           />
 
           <div className="relative">
             <div className="inline-flex max-w-full flex-wrap items-center justify-center gap-2 rounded-full border border-[#625efd]/25 bg-white px-3.5 py-1 font-mono text-[10px] uppercase tracking-[0.08em] text-[#625efd] shadow-xs sm:text-[11px] sm:tracking-[0.12em]">
               <span className="h-1.5 w-1.5 rounded-full bg-[#625efd]" />
-              COLLABORATIVE DOCUMENTS · BUILT FOR FOCUS
+              COLLABORATIVE DOCUMENTS · LIVE SYNC
             </div>
 
             <h1 className="mx-auto mt-6 max-w-3xl font-serif text-5xl leading-[1.03] tracking-[-0.03em] text-[#0E152B] sm:text-7xl">
@@ -41,8 +42,8 @@ export default async function LandingPage() {
             </h1>
 
             <p className="mx-auto mt-6 max-w-xl text-base leading-relaxed text-[#5B6275] sm:text-[17px]">
-              A calm document workspace with clean formatting, instant file
-              imports, and simple teammate sharing—built for everyday writing.
+              Share documents by email or link, edit live side by side, and keep
+              every draft synced seamlessly on the go.
             </p>
 
             <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
@@ -61,10 +62,11 @@ export default async function LandingPage() {
               </Link>
             </div>
 
-            <LandingInteractiveStage />
+            <LandingHeroShowcase />
           </div>
         </section>
 
+        <LandingScrollStory />
         <LandingCapabilities />
         <LandingFooter isSignedIn={isSignedIn} />
       </main>
